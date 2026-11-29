@@ -310,6 +310,7 @@ module KS10 (
    wire         cslTRAPEN;              // Console Trap Enable
    wire         cslTIMEREN;             // Console Timer Enable
    wire         cslCACHEEN;             // Console Cache Enable
+   wire         cslKSSPEED;             // Console KS10 Speed
    wire         cslINTR;                // Console Interrupt to KS10
    wire         cslINTRO;               // KS10 Interrupt to Console
 
@@ -501,6 +502,7 @@ module KS10 (
       .cslTIMEREN       (cslTIMEREN),
       .cslTRAPEN        (cslTRAPEN),
       .cslCACHEEN       (cslCACHEEN),
+      .cslKSSPEED       (cslKSSPEED),
       .cslINTRI         (cslINTR),
       .cslINTRO         (cslINTRO),
       // Trace
@@ -550,6 +552,7 @@ module KS10 (
       .cslTIMEREN       (cslTIMEREN),
       .cslTRAPEN        (cslTRAPEN),
       .cslCACHEEN       (cslCACHEEN),
+      .cslKSSPEED       (cslKSSPEED),
       .cslINTR          (cslINTR),
       .cslRESET         (cpuRST),
       // DUP11 Interface

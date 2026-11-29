@@ -203,6 +203,7 @@ class ks10_t {
 
         enum concsr_bits_t : uint32_t {
             statGO      = 0x00010000,                   //!< GO
+            statKSSPEED = 0x00000400,                   //!< Run the CPU at KS10 speed
             statNXMNXD  = 0x00000200,                   //!< NXM/NXD
             statHALT    = 0x00000100,                   //!< HALT
             statRUN     = 0x00000080,                   //!< RUN
@@ -405,6 +406,8 @@ class ks10_t {
         static void trapEnable(bool enable);
         static bool cacheEnable(void);
         static void cacheEnable(bool enable);
+        static bool ksSpeed(void);
+        static void ksSpeed(bool enable);
         static bool cpuReset(void);
         static void cpuReset(bool enable);
         static void cpuIntr(void);
@@ -1699,6 +1702,54 @@ inline void ks10_t::__cacheEnable(bool enable) {
 inline void ks10_t::cacheEnable(bool enable) {
     lockMutex();
     __cacheEnable(enable);
+    unlockMutex();
+}
+
+//!
+//! \brief
+//!    Report whether the CPU runs at KS10 speed.
+//!
+//! \returns
+//!    Returns <b>true</b> if the CPU runs at KS10 speed and <b>false</b> if
+//!    it runs at full FPGA speed.
+//!
+//! \note
+//!    This function is thread safe.
+//!
+
+inline bool ks10_t::ksSpeed(void) {
+    lockMutex();
+    bool ret = __readRegStat() & statKSSPEED;
+    unlockMutex();
+    return ret;
+}
+
+//!
+//! \brief
+//!    Select KS10 speed or full FPGA speed.
+//!
+//! \details
+//!    At KS10 speed each microinstruction takes as long as it did on a real
+//!    KS10 (2 to 5 T clocks of 150 ns, set by its T field) and memory reads
+//!    take 750 ns.  This lets diagnostics that depend on KS10 instruction
+//!    timing (for example the DSKDA BLT interrupt test) pass.  The interval
+//!    timer is not affected.
+//!
+//! \param
+//!    enable is <b>true</b> to run at KS10 speed or <b>false</b> to run at
+//!    full FPGA speed.
+//!
+//! \note
+//!    This function is thread safe.
+//!
+
+inline void ks10_t::ksSpeed(bool enable) {
+    lockMutex();
+    if (enable) {
+        __writeRegStat(__readRegStat() | statKSSPEED);
+    } else {
+        __writeRegStat(__readRegStat() & ~statKSSPEED);
+    }
     unlockMutex();
 }
 
