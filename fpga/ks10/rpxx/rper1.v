@@ -58,6 +58,8 @@ module RPER1 (
       input  wire         rpSETRMR,             // Set register modification refused
       input  wire         rpSETILF,             // Set illegal function
       input  wire         rpSETHCRC,            // Set header CRC error
+      input  wire         rpSETHCE,             // Set header compare error
+      input  wire         rpSETFER,             // Set format error
       input  wire [35: 0] rpDATAI,              // Data in
       input  wire         rpWRER1,              // Write ER1
       input  wire         rpHCI,                // Header compare inhibit
@@ -220,6 +222,8 @@ module RPER1 (
      begin
         if (rst | rpINIT | rpDRVCLR)
           rpHCE <= 0;
+        else if (rpSETHCE & !rpHCI)
+          rpHCE <= 1;
         else if (rpWRER1 & rpDRY)
           rpHCE <= `rpER1_HCE(rpDATAI);
      end
@@ -268,6 +272,8 @@ module RPER1 (
      begin
         if (rst | rpINIT | rpDRVCLR)
           rpFER <= 0;
+        else if (rpSETFER & !rpHCI)
+          rpFER <= 1;
         else if (rpWRER1 & rpDRY)
           rpFER <= `rpER1_FER(rpDATAI);
      end

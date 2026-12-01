@@ -76,6 +76,12 @@ module RPXX (
       input  wire         rpDPR,                // Drive Present
       input  wire         rpINCRSECT,           // Increment Sector
       input  wire         rpWCZ,                // RH Word count is zero
+      output wire         rpMREQO,              // Maintenance DMA request
+      input  wire         rpMACKI,              // Maintenance DMA acknowledge
+      output wire         rpMINCBA,             // Maintenance increment bus address
+      output wire         rpMINCWC,             // Maintenance increment word count
+      output wire         rpMNPRO,              // Maintenance DMA writes memory
+      output wire [ 0:35] rpMDATAO,             // Maintenance DMA data out
       input  wire [ 4: 0] rpREGSEL,             // Massbus Register Select
       input  wire         rpREAD,               // Massbus Read
       input  wire         rpWRITE,              // Massbus Write
@@ -276,6 +282,8 @@ module RPXX (
    wire rpSETDTE;                               // Set drive timing error
    wire rpSETSKI;                               // Set seek incomplete
    wire rpSETHCRC;                              // Set header CRC error
+   wire rpSETHCE;                               // Set header compare error
+   wire rpSETFER;                               // Set format error
    wire rpEBL;                                  // End of block
 
    //
@@ -503,6 +511,8 @@ module RPXX (
       .rpSETRMR    (rpSETRMR),
       .rpSETILF    (rpSETILF),
       .rpSETHCRC   (rpSETHCRC),
+      .rpSETHCE    (rpSETHCE),
+      .rpSETFER    (rpSETFER),
       .rpDATAI     (rpDATAI),
       .rpWRER1     (rpWRER1),
       .rpHCI       (rpHCI),
@@ -639,6 +649,7 @@ module RPXX (
       .rpGO        (rpGO),
       .rpFUN       (rpFUN),
       .rpCYLNUM    (rpCYLNUM),
+      .rpSECNUM    (rpSECNUM),
       .rpCC        (rpCC),
       .rpDA        (rpDA),
       .rpDC        (rpDC),
@@ -649,6 +660,14 @@ module RPXX (
       .rpDIND      (rpDIND),
       .rpDRDD      (rpDRDD),
       .rpDWRD      (rpDWRD),
+      .devDATAI    (devDATAI),
+      .rpWCZ       (rpWCZ),
+      .maintREQO   (rpMREQO),
+      .maintACKI   (rpMACKI),
+      .maintINCBA  (rpMINCBA),
+      .maintINCWC  (rpMINCWC),
+      .maintNPRO   (rpMNPRO),
+      .maintDATAO  (rpMDATAO),
       .rpDFE       (rpDFE),
       .rpSBD       (rpSBD),
       .rpZD        (rpZD),
@@ -668,6 +687,8 @@ module RPXX (
       .rpSETSKI    (rpSETSKI),
       .rpSETWLE    (rpSETWLE),
       .rpSETHCRC   (rpSETHCRC),
+      .rpSETHCE    (rpSETHCE),
+      .rpSETFER    (rpSETFER),
       .rpADRSTRT   (rpADRSTRT),
       .rpADRBUSY   (rpADRBUSY),
       .rpSDOP      (rpSDOP),

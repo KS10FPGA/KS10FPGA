@@ -84,6 +84,20 @@ module RP (
    logic         rpINCSECT;                             // Increment Sector
 
    //
+   // Maintenance mode DMA (diagnostic mode data transfers)
+   //
+
+   logic [ 7: 0] rpMREQO;                               // Maintenance DMA request
+   logic [ 7: 0] rpMINCBA;                              // Maintenance increment BA
+   logic [ 7: 0] rpMINCWC;                              // Maintenance increment WC
+   logic         sdREQO;                                // SD DMA request
+   logic         sdINCBA;                               // SD increment BA
+   logic         sdINCWC;                               // SD increment WC
+   logic [ 7: 0] rpMNPRO;                               // Maintenance DMA writes memory
+   logic [ 0:35] rpMDATAO[0:7];                         // Maintenance DMA data
+   logic [ 0:35] sdDATAO;                               // SD DMA data
+
+   //
    // Registers
    //
 
@@ -154,7 +168,13 @@ module RP (
               .rpSDLSA   (rpSDLSA[i]),
               .rpACTIVE  (rpLEDS[i]),
               .rpINCRSECT(rpINCSECT),
-              .rpWCZ     (massbus.mbWCZ)
+              .rpWCZ     (massbus.mbWCZ),
+              .rpMREQO   (rpMREQO[i]),
+              .rpMACKI   (massbus.mbACKI & rpMREQO[i]),
+              .rpMINCBA  (rpMINCBA[i]),
+              .rpMINCWC  (rpMINCWC[i]),
+              .rpMNPRO   (rpMNPRO[i]),
+              .rpMDATAO  (rpMDATAO[i])
            );
 
         end
@@ -230,8 +250,8 @@ module RP (
       .SD_SS_N    (SD_SS_N),
       // Device interface
       .devDATAI   (massbus.mbDATAI),
-      .devDATAO   (massbus.mbDATAO),
-      .devREQO    (massbus.mbREQO),
+      .devDATAO   (sdDATAO),
+      .devREQO    (sdREQO),
       .devACKI    (massbus.mbACKI),
       // RH11 interfaces
       .rhWCZ      (massbus.mbWCZ),
@@ -244,8 +264,8 @@ module RP (
       .rpSDREQ    (rpSDREQ),
       .rpSDACK    (rpSDACK),
       // SD Output
-      .sdINCWC    (massbus.mbINCWC),
-      .sdINCBA    (massbus.mbINCBA),
+      .sdINCWC    (sdINCWC),
+      .sdINCBA    (sdINCBA),
       .sdSETWCE   (massbus.mbWCE),
       .sdINCSECT  (rpINCSECT),
       .sdREADOP   (rpREADOP),
@@ -257,7 +277,24 @@ module RP (
    // NPR Direction
    //
 
-   assign massbus.mbNPRO = rpREADOP;
+   assign massbus.mbNPRO = (|rpMREQO) ? (|(rpMNPRO & rpMREQO)) : rpREADOP;
+
+   always_comb
+     begin
+        massbus.mbDATAO = sdDATAO;
+        for (int j = 0; j < 8; j++)
+          if (rpMREQO[j])
+            massbus.mbDATAO = rpMDATAO[j];
+     end
+
+   //
+   // DMA requests.  A drive in diagnostic mode does its own (slow) data
+   // transfers; the SD Card is idle while it does.
+   //
+
+   assign massbus.mbREQO  = sdREQO  | (|rpMREQO);
+   assign massbus.mbINCBA = sdINCBA | (|rpMINCBA);
+   assign massbus.mbINCWC = sdINCWC | (|rpMINCWC);
 
    //
    // Attention
