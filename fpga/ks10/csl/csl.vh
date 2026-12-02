@@ -49,11 +49,13 @@
 `define cslNXMNXD(reg)  (reg[22])
 `define cslHALT(reg)    (reg[23])
 `define cslRUN(reg)     (reg[24])
+`define cslMEM512K(reg) (reg[20])
 `define cslCONT(reg)    (reg[25])
 `define cslEXEC(reg)    (reg[26])
 `define cslTIMEREN(reg) (reg[27])
 `define cslTRAPEN(reg)  (reg[28])
 `define cslCACHEEN(reg) (reg[29])
+`define cslKSSPEED(reg) (reg[21])
 `define cslINTR(reg)    (reg[30])
 `define cslRESET(reg)   (reg[31])
 

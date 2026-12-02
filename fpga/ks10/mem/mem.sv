@@ -60,6 +60,7 @@
 
 module MEM (
       input  wire          rst,         // Reset
+      input  wire          memMAX512K,  // Limit memory to 512K words
       input  wire          memCLK,      // Memory clock
       input  wire  [ 1: 4] clkT,        // Clock
       ks10bus.device       memBUS,      // Memory Bus
@@ -116,9 +117,21 @@ module MEM (
 
    wire msrREAD   = busREAD   &  busIO & busPHYS & (busDEV == memDEV) & (busIOADDR == addrMSR);
    wire msrWRITE  = busWRITE  &  busIO & busPHYS & (busDEV == memDEV) & (busIOADDR == addrMSR);
-   wire memREAD   = busREAD   & !busIO;
-   wire memWRITE  = busWRITE  & !busIO;
-   wire memWRTEST = busWRTEST & !busIO;
+   //
+   // Memory limit
+   //
+   //  The FPGA has 1024K words of memory.  A real KS10 has at most 512K
+   //  words, and some diagnostics expect an NXM above that (DSKEC TST04 and
+   //  TST05 make the page table walk read address 3,,055021).  When the
+   //  console sets the 512K limit (cp --memsize=512k), memory at or above
+   //  512K words does not acknowledge, so the CPU gets an NXM.
+   //
+
+   wire memNXM    = memMAX512K & busMEMADDR[16];
+
+   wire memREAD   = busREAD   & !busIO & !memNXM;
+   wire memWRITE  = busWRITE  & !busIO & !memNXM;
+   wire memWRTEST = busWRTEST & !busIO & !memNXM;
 
    //
    // Memory Status Register

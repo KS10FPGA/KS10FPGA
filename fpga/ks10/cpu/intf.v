@@ -95,17 +95,24 @@ module INTF (
    //  CSL4/E135
    //
 
+   //
+   // Note:
+   //  cslRUN, cslHALT, cslEXEC and cslCONT are one-clock pulses from the
+   //  console.  They used to be sampled only when clken was asserted, so a
+   //  pulse that arrived while the CPU was stalled (memory or IO wait, or
+   //  KS10 speed mode) was lost.  The console switches are now caught on any
+   //  clock.  The microcode clears still only happen when clken is asserted
+   //  and still win over a switch in the same clock.
+   //
+
    always @(posedge clk)
      begin
         if (rst)
           cpuRUN <= 0;
-        else if (clken)
-          begin
-             if ((specCONS & `cromCONS_CLR_RUN) | cslHALT | brHALT)
-               cpuRUN <= 0;
-             else if (cslRUN)
-               cpuRUN <= 1;
-          end
+        else if ((clken & specCONS & `cromCONS_CLR_RUN) | cslHALT | brHALT)
+          cpuRUN <= 0;
+        else if (cslRUN)
+          cpuRUN <= 1;
      end
 
    //
@@ -120,13 +127,10 @@ module INTF (
      begin
         if (rst)
           cpuEXEC <= 0;
-        else if (clken)
-          begin
-             if (specCONS & `cromCONS_CLR_EXEC)
-               cpuEXEC <= 0;
-             else if (cslEXEC)
-               cpuEXEC <= 1;
-          end
+        else if (clken & specCONS & `cromCONS_CLR_EXEC)
+          cpuEXEC <= 0;
+        else if (cslEXEC)
+          cpuEXEC <= 1;
      end
 
    //
@@ -141,13 +145,10 @@ module INTF (
      begin
         if (rst)
           cpuCONT <= 0;
-        else if (clken)
-          begin
-             if (specCONS & `cromCONS_CLR_CONT)
-               cpuCONT <= 0;
-             else if (cslCONT)
-               cpuCONT <= 1;
-          end
+        else if (clken & specCONS & `cromCONS_CLR_CONT)
+          cpuCONT <= 0;
+        else if (cslCONT)
+          cpuCONT <= 1;
      end
 
 endmodule

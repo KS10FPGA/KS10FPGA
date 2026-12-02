@@ -107,24 +107,6 @@ module DZRBUF (
    wire wr = uartRXFULL[rxSCAN] & csrMSE;
 
    //
-   // Delayed read
-   //
-   // Details:
-   //  RBUF[DVAL] is updated after the FIFO read so that the FIFO status
-   //  has been updated.
-   //
-
-   logic rd_dly;
-
-   always_ff @(posedge clk)
-     begin
-        if (rst)
-          rd_dly <= 0;
-        else
-          rd_dly <= rd;
-     end
-
-   //
    // Delayed write
    //
    // Details:
@@ -179,11 +161,10 @@ module DZRBUF (
 
    logic        full;
    logic        empty;
-   logic        rbufOVRE;
    logic [14:0] readDATA;
-   logic [14:0] writeDATA;
+   logic [14:0] uartWORD;
 
-   assign writeDATA = {rbufOVRE, uartRXFRME[rxSCAN], uartRXPARE[rxSCAN], 1'b0, rxSCAN, uartRXDATA[rxSCAN]};
+   assign uartWORD = {1'b0, uartRXFRME[rxSCAN], uartRXPARE[rxSCAN], 1'b0, rxSCAN, uartRXDATA[rxSCAN]};
 
    //
    // Only remove an entry from the silo when the RBUF word that was just read
@@ -192,6 +173,51 @@ module DZRBUF (
 
    logic [15:0] rbufHOLD;
    wire pop = rd & rbufHOLD[15];
+
+   //
+   // RBUF[OVRE] and the last silo position
+   //
+   // Details
+   //  The DZ11 silo holds 64 characters plus one more in its last position.
+   //  When the silo is full a new character overwrites the character in the
+   //  last position and is flagged with OVRE.  DSDZA TEST 27 sends 66
+   //  characters and expects to read characters 1-64, then character 66
+   //  with DVAL and OVRE set (65 is "clobbered"), then an empty silo.
+   //
+   //  The FIFO below holds the first 64 characters.  ovfWORD is the last
+   //  position.  When a read makes room in the FIFO, ovfWORD is pushed into
+   //  the FIFO behind the other characters, so the order is kept.
+   //
+   //  Previously the FIFO counted only 64 characters.  The 66th character
+   //  was written to the FIFO's unused slot with OVRE but was never counted,
+   //  so after 64 reads DVAL was clear while the output showed character 66
+   //  with OVRE (DSDZA "RX STATUS NOT CORRECT" 040102 for 140102).
+   //
+
+   logic        ovfVALID;
+   logic [14:0] ovfWORD;
+
+   wire ovfPUSH = pop & ovfVALID;                       // Move last position into FIFO
+   wire ovfLOAD = wr & full & (ovfPUSH | !pop);         // New character overwrites last position
+
+   wire        fifoWR = ovfPUSH | (wr & !ovfLOAD);
+   wire [14:0] fifoIN = ovfPUSH ? ovfWORD : uartWORD;
+
+   always_ff @(posedge clk)
+     begin
+        if (rst | clr)
+          begin
+             ovfVALID <= 0;
+             ovfWORD  <= 0;
+          end
+        else if (ovfLOAD)
+          begin
+             ovfVALID <= 1;
+             ovfWORD  <= uartWORD | 15'o40000;
+          end
+        else if (ovfPUSH)
+          ovfVALID <= 0;
+     end
 
    FIFO #(
       .SIZE     (65),
@@ -202,8 +228,8 @@ module DZRBUF (
       .clr      (clr),
       .clken    (1'b1),
       .rd       (pop),
-      .wr       (wr),
-      .in       (writeDATA),
+      .wr       (fifoWR),
+      .in       (fifoIN),
       .out      (readDATA),
       .full     (full),
       .empty    (empty)
@@ -217,21 +243,6 @@ module DZRBUF (
    //
 
    assign rbufRDONE = !empty;
-
-   //
-   // RBUF[OVRE]
-   //
-   // Details
-   //  An overrun error occurs when you write to a full FIFO.
-   //
-
-   always_ff @(posedge clk)
-     begin
-        if (rst | clr)
-          rbufOVRE <= 0;
-        else if (wr | rd_dly)
-          rbufOVRE <= full;
-     end
 
    //
    // RBUF[DVAL]
