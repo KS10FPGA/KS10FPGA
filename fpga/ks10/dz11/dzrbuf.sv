@@ -107,24 +107,6 @@ module DZRBUF (
    wire wr = uartRXFULL[rxSCAN] & csrMSE;
 
    //
-   // Delayed write
-   //
-   // Details:
-   //  RBUF[OVRE] is updated after the FIFO write so that the FIFO status
-   //  has been updated.
-   //
-
-   logic wr_dly;
-
-   always_ff @(posedge clk)
-     begin
-        if (rst)
-          wr_dly <= 0;
-        else
-          wr_dly <= wr;
-     end
-
-   //
    // UART Receiver Interface
    //
    // Details:
