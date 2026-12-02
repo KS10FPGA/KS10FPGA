@@ -197,13 +197,15 @@ module UBAPAGE (
    // An NXM generated when:
    //
    //   - UBA A18 not zero
-   //   - if in FTM and the two LSBs of the address are not zero.  This is
-   //     similar to an 'alignment error'.
+   //   - if in FTM and the address is an odd byte (A0 set).  An odd
+   //     halfword (A1 set) is legal: the UBA holds the even halfword and
+   //     writes the whole word on the odd one (DSUBA TEST 14), and DSRPA
+   //     TEST-361 starts a transfer at an odd halfword.  Transfers here
+   //     are whole words, so A1 just selects the word.
    //   - Page not valid
    //
 
    assign pageFAIL = ((devREQI & !`devIO(pageADDRI) &                         pageADDRI[18]) |
-                      (devREQI & !`devIO(pageADDRI) &  `flagsFTM(pageFLAGS) & pageADDRI[34]) |
                       (devREQI & !`devIO(pageADDRI) &  `flagsFTM(pageFLAGS) & pageADDRI[35]) |
                       (devREQI & !`devIO(pageADDRI) & !`flagsVLD(pageFLAGS)));
 

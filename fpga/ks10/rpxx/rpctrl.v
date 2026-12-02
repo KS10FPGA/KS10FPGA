@@ -84,6 +84,7 @@ module RPCTRL (
       input  wire         rpGO,                 // Go bit
       input  wire [ 5: 1] rpFUN,                // Function
       input  wire [ 9: 0] rpCYLNUM,             // Number of cylinders
+      input  wire [ 5: 0] rpSECNUM,             // Number of sectors
       output reg  [15: 0] rpCC,                 // Current cylinder
       input  wire [15: 0] rpDA,                 // Disk address
       input  wire [15: 0] rpDC,                 // Desired cylinder
@@ -94,6 +95,14 @@ module RPCTRL (
       input  wire         rpDIND,               // Diagnostic index pulse
       input  wire         rpDRDD,               // Diagnostic read data
       output reg          rpDWRD,               // Dianostic write data
+      input  wire [ 0:35] devDATAI,             // Maintenance DMA data in
+      input  wire         rpWCZ,                // RH word count is zero
+      output wire         maintREQO,            // Maintenance DMA request
+      input  wire         maintACKI,            // Maintenance DMA acknowledge
+      output wire         maintINCBA,           // Maintenance increment bus address
+      output wire         maintINCWC,           // Maintenance increment word count
+      output wire         maintNPRO,            // Maintenance DMA writes memory
+      output wire [ 0:35] maintDATAO,           // Maintenance DMA data out
       output reg          rpDFE,                // Data field envelope
       output wire         rpSBD,                // Sync byte detected
       output wire         rpZD,                 // ECC zero detect
@@ -113,6 +122,8 @@ module RPCTRL (
       output reg          rpSETSKI,             // Set seek incomplete
       input  wire         rpSETWLE,             // Set write lock error
       output wire         rpSETHCRC,            // Set header CRC error
+      output wire         rpSETHCE,             // Set header compare error
+      output wire         rpSETFER,             // Set format error
       output reg          rpADRSTRT,            // Address calculation start
       input  wire         rpADRBUSY,            // Address calculation busy
       output reg  [ 2: 0] rpSDOP,               // SD operation
@@ -919,9 +930,19 @@ module RPCTRL (
                            // time.  This is much faster but fails some of
                            // the diagnostic tests.
                            //
+                           // A Search command (no data transfer) is always
+                           // accurate.  DSRPA TEST-302 issues Search
+                           // commands and checks that the RPLA register
+                           // shows the desired sector when the search
+                           // completes.  Data transfers keep the fast
+                           // search unless RPXX_SIMSEARCH is defined, so
+                           // disk performance is not affected.  A sector
+                           // that does not exist never comes round, so
+                           // that search also uses the fixed delay.
+                           //
 
                            begin
-                              if (simSEARCH ? (rpSA  == rpLAS) : (delay == 0))
+                              if (((simSEARCH | (rpSDOP == `sdopNOP)) & (rpSA <= rpSECNUM)) ? (rpSA == rpLAS) : (delay == 0))
                                 begin
                                    if (rpSDOP == `sdopNOP)
                                      state <= stateDONE;
@@ -1135,7 +1156,6 @@ module RPCTRL (
                              bit_cnt <= bit_cnt + 1'b1;
                         end
                  end
-               -
                //
                // stateRDHDRGAP
                //
@@ -1439,122 +1459,186 @@ module RPCTRL (
 
 `endif
 
-`define asdf
-`ifdef asdf
+   //
+   // Maintenance Mode Write Data
+   //
+   // In diagnostic mode a Write Header and Data (or Write Data) command
+   // clocks the sector out one bit at a time on rpDWRD, which the
+   // diagnostic reads back from the RPMR register.  The header and data
+   // words come from memory over the Massbus, like a real transfer:
+   //
+   //  - Write Header and Data reads two header words, then the data words.
+   //  - Write Data reads only the data words.
+   //
+   // The words are read ahead of the bit stream (the header words and the
+   // first two data words before the data field, then one word ahead) so
+   // that a slow DMA never holds up the diagnostic clock.  If the RH word
+   // count runs out, the rest of the sector is zero.
+   //
+   // Each 36-bit word holds two 18-bit halves (18-bit format) or two
+   // 16-bit words in bits 2-17 and 20-35 (16-bit format).  The left half
+   // goes first.  Each half and each header word is sent LSB first (see
+   // DSRPA MCLK2), so bit n of a half is word[17-n] or word[35-n].
+   //
+   // Trace
+   //  DSRPA TEST-331 (floating patterns over the write data path)
+   //
 
+`ifdef RPXX_SIMDMD
+
+   reg [ 0:35] mwHDR0;                          // Header word 1
+   reg [ 0:35] mwHDR1;                          // Header word 2
+   reg [ 0:35] mwDAT0;                          // Data words (even)
+   reg [ 0:35] mwDAT1;                          // Data words (odd)
+   reg [ 8: 0] mwFCNT;                          // Words fetched (0,1 = header)
+   reg         mwSTART;                         // Transfer started
+   reg         mwBUSY;                          // DMA in progress
+   reg         mwWAIT;                          // Wait for RHWC to update
+   reg         mwREQ;                           // DMA request
+   reg         mwINCBA;                         // Increment bus address
+   reg         mwINCWC;                         // Increment word count
+
+   wire mwACTIVE = simDMD & rpDMD &
+                   ((rpSDOP == `sdopWRH) | (rpSDOP == `sdopWR)) &
+                   ((state == stateSEARCH) | (state == stateWRHDR) | (state == stateWRDATA));
 
    //
-   // rpDWRD
+   // Fetch up to the next data word.  Fetch count 2 is data word 0.
    //
+
+   wire [ 8: 0] mwWANT = (state == stateWRDATA) ? ({2'b0, word_cnt[7:1]} + 9'd4) : 9'd4;
+
+   always @(posedge clk)
+     begin
+        if (rst | !mwACTIVE)
+          begin
+             mwHDR0     <= 0;
+             mwHDR1     <= 0;
+             mwDAT0     <= 0;
+             mwDAT1     <= 0;
+             mwFCNT     <= 0;
+             mwSTART    <= 0;
+             mwBUSY     <= 0;
+             mwWAIT     <= 0;
+             mwREQ      <= 0;
+             mwINCBA <= 0;
+             mwINCWC <= 0;
+          end
+        else
+          begin
+             mwREQ      <= 0;
+             mwINCBA <= 0;
+             mwINCWC <= 0;
+             if (!mwSTART)
+               begin
+                  mwSTART <= 1;
+                  mwFCNT  <= (rpSDOP == `sdopWR) ? 9'd2 : 9'd0;
+               end
+             else if (mwBUSY)
+               begin
+                  if (maintACKI)
+                    begin
+                       case (mwFCNT)
+                         0: mwHDR0 <= devDATAI;
+                         1: mwHDR1 <= devDATAI;
+                         default:
+                           if (mwFCNT[0])
+                             mwDAT1 <= devDATAI;
+                           else
+                             mwDAT0 <= devDATAI;
+                       endcase
+                       mwINCBA <= 1;
+                       mwINCWC <= 1;
+                       mwFCNT     <= mwFCNT + 1'b1;
+                       mwBUSY     <= 0;
+                       mwWAIT     <= 1;
+                    end
+                  else
+                    mwREQ     <= 1;
+               end
+             else if (mwWAIT)
+               mwWAIT <= 0;
+             else if (mwFCNT < mwWANT)
+               begin
+                  if (rpWCZ)
+                    begin
+                       if (mwFCNT[0])
+                         mwDAT1 <= 0;
+                       else
+                         mwDAT0 <= 0;
+                       mwFCNT <= mwFCNT + 1'b1;
+                    end
+                  else
+                    begin
+                       mwREQ     <= 1;
+                       mwBUSY    <= 1;
+                    end
+               end
+          end
+     end
+
+   //
+   // ECC Generator
+   //
+   // The RP04/RP06 ECC is the remainder of the data field (as sent, LSB
+   // first) times x^32, divided by x^32 + x^23 + x^21 + x^11 + x^2 + 1.
+   // The register starts at zero and the remainder is sent MSB first in
+   // the ECC field.
+   //
+   // Trace
+   //  DSRPA TEST-350 (expects 024413142000 for the standard buffer, which
+   //  is the last 8 data bits followed by the first 24 ECC bits)
+   //
+
+   localparam [31:0] eccPOLY = 32'h00a00805;    // x^23 + x^21 + x^11 + x^2 + 1
+
+   reg [31:0] mwECC;
+
+   always @(posedge clk)
+     begin
+        if (rst | (state != stateWRDATA) & (state != stateWRECC))
+          mwECC <= 0;
+        else if (simDMD & diag_clken & (state == stateWRDATA))
+          mwECC <= {mwECC[30:0], 1'b0} ^ ((mwECC[31] ^ rpDWRD) ? eccPOLY : 32'b0);
+     end
+
+   //
+   // Bit select.  bit_cnt is the bit being sent (LSB first).
+   //
+
+   wire [ 0:35] mwWORD = word_cnt[1] ? mwDAT1 : mwDAT0;
+   wire [ 5: 0] mwLEFT = 6'd17 - bit_cnt;       // Bit in left half
+   wire [ 5: 0] mwRGHT = 6'd35 - bit_cnt;       // Bit in right half
 
    always @*
      begin
         rpDWRD <= 0;
-        if (((state == stateWRHDR)  & (word_cnt == 19) & (bit_cnt ==  8)) | // Pre header sync byte
-            ((state == stateWRHDR)  & (word_cnt == 19) & (bit_cnt == 11)) | // Pre header sync byte
-            ((state == stateWRHDR)  & (word_cnt == 19) & (bit_cnt == 12)) | // Pre header sync byte
-            ((state == stateWRHDR)  & (word_cnt == 30) & (bit_cnt ==  8)) | // Post header sync byte
-            ((state == stateWRHDR)  & (word_cnt == 30) & (bit_cnt == 11)) | // Post header sync byte
-            ((state == stateWRHDR)  & (word_cnt == 30) & (bit_cnt == 12)) | // Post header sync byte
-            ((state == stateWRDATA) & (word_cnt ==  1)))                    // FIXME test
-          rpDWRD <= 1;
+        case (state)
+          stateWRHDR:
+            case (word_cnt)
+              19: rpDWRD <= (bit_cnt == 8) | (bit_cnt == 11) | (bit_cnt == 12);   // Pre-header sync byte
+              20: rpDWRD <= (bit_cnt < 16) & mwHDR0[mwLEFT];                      // Header word 1
+              21: rpDWRD <= (bit_cnt < 16) & mwHDR0[mwRGHT];                      // Header word 2
+              22: rpDWRD <= (bit_cnt < 16) & mwHDR1[mwLEFT];                      // Key word 1
+              23: rpDWRD <= (bit_cnt < 16) & mwHDR1[mwRGHT];                      // Key word 2
+              30: rpDWRD <= (bit_cnt == 8) | (bit_cnt == 11) | (bit_cnt == 12);   // Post-header sync byte
+              default: rpDWRD <= 0;
+            endcase
+          stateWRDATA:
+            rpDWRD <= word_cnt[0] ? mwWORD[mwRGHT] : mwWORD[mwLEFT];
+          stateWRECC:
+            rpDWRD <= mwECC[5'd31 - {word_cnt[0], bit_cnt[3:0]}];
+          default:
+            rpDWRD <= 0;
+        endcase
      end
 
 `else
 
-   //
-   //
-   //
-
-   RPDCLRW DCLRW (
-      .clk         (clk),
-      .rst         (rst),
-      .clr         (clr),
-      .trig        (1'b0),
-
-   );
-
-   //
-   // ShiftWR Register
-   //
-   // Data is transferred LSB first
-   //
-   // Trace
-   //  M7773/SN3/E8
-   //  M7773/SN3/E13
-   //  M7773/SN3/E17
-   //  M7773/SN3/E20
-   //  M7773/SN3/E29
-   //
-
-   reg [17:0] shiftWR;
-
-   always @(posedge clk)
+   always @*
      begin
-        if (rst)
-          shiftWR <= 0;
-        else if (simDMD & diag_clken_p)
-          begin
-
-             //
-             // Pre-header sync
-             //
-
-             if ((state == stateWRHDR) & (word_cnt == 19))
-               shiftWR <= 18'o000031;
-
-             //
-             // Header Word 1 (Desired Cylinder Address and Format)
-             //
-
-             else if ((state == stateWRHDR) & (word_cnt == 20))
-               ;//shiftWR <= header1[2:17];
-
-             //
-             // Header Word 2 (Desired Sector and Track Address)
-             //
-
-             else if ((state == stateWRHDR) & (word_cnt == 21))
-               ;//shiftWR <= header1[20:35];
-
-             //
-             // Header Word 3 (Key Field #1)
-             //
-
-             else if ((state == stateWRHDR) & (word_cnt == 22))
-               ;//shiftWR <= header2[2:17];
-
-             //
-             // Header Word 4 (Key Field #2)
-             //
-
-             else if ((state == stateWRHDR) & (word_cnt == 23))
-               ;//shiftWR <= header1[20:35];
-
-             //
-             // Header Word 5 (Header CRC)
-             //
-
-             else if ((state == stateWRHDR) & (word_cnt == 24))
-               ;//shiftWR <= hcrc;
-
-             //
-             // Post-header sync
-             //
-
-             else if ((state == stateWRHDR) & (word_cnt == 30))
-               shiftWR <= 18'o000031;
-
-             //
-             // Shift out data
-             //
-
-             else
-               shiftWR <= {0, shiftWR[17:1]};
-          end
+        rpDWRD     <= 0;
      end
-
-   assign rpDWRD = shiftWR[0];
 
 `endif
 
@@ -1630,6 +1714,60 @@ module RPCTRL (
    assign rpSETHCRC = simDMD & diag_clken_p & (hcrc != 0) & (state == stateRDHDR) & (word_cnt == 4) & (bit_cnt == 15);
 
    //
+   // Header words read in diagnostic mode
+   //
+   // The header bits arrive LSB first and shift into shiftRD from the top,
+   // so after the 16th bit of a header word the word is in shiftRD[17:2].
+   //
+   //  Word 0: format (bit 12, 16-bit format) and cylinder (bits 9:0)
+   //  Word 1: track (bits 13:8) and sector (bits 5:0)
+   //
+
+   reg [15:0] rdHDR0;
+   reg [15:0] rdHDR1;
+
+   always @(posedge clk)
+     begin
+        if (rst)
+          begin
+             rdHDR0 <= 0;
+             rdHDR1 <= 0;
+          end
+        else if (simDMD & diag_clken & (state == stateRDHDR) & (bit_cnt == 15))
+          begin
+             if (word_cnt == 0)
+               rdHDR0 <= shiftRD[17:2];
+             if (word_cnt == 1)
+               rdHDR1 <= shiftRD[17:2];
+          end
+     end
+
+   //
+   // Header Compare Error - RPER1[HCE]
+   //
+   // Asserted at the end of the header if the cylinder, track or sector in
+   // the header is not the desired address.
+   //
+   // Format Error - RPER1[FER]
+   //
+   // Asserted at the end of the header if the format bit in the header does
+   // not match the format selected in the offset register.
+   //
+   // Both are inhibited by RPOF[HCI] (see RPER1).
+   //
+   // Trace
+   //  DSRPA TEST-340 (HCE), TEST-341 (FER), TEST-342 (HCI)
+   //
+
+   wire hdrEND = simDMD & diag_clken_p & (state == stateRDHDR) & (word_cnt == 4) & (bit_cnt == 15);
+
+   assign rpSETHCE = hdrEND & ((rdHDR0[9:0]  != `rpDC_DCA(rpDC)) |
+                               (rdHDR1[13:8] != `rpDA_TA(rpDA))  |
+                               (rdHDR1[5:0]  != `rpDA_SA(rpDA)));
+
+   assign rpSETFER = hdrEND & (rdHDR0[12] != rpFMT22);
+
+   //
    // Drive Timing Error - RPER1[DTE]
    //
    // Asserted in Diagnostic Mode when an Sector Pulse is detected while the
@@ -1703,5 +1841,153 @@ module RPCTRL (
 
    assign rpSETDCK = 0;         // FIXME
    assign rpZD     = 0;         // FIXME
+
+`ifdef RPXX_SIMDMD
+
+   //
+   // Maintenance Mode Read Data
+   //
+   // In diagnostic mode a Read Header and Data (or Read Data) command takes
+   // the sector one bit at a time from the diagnostic (RPMR[DRDD]) and
+   // sends it to memory over the Massbus, like a real transfer:
+   //
+   //  - Read Header and Data stores two header words, then the data words.
+   //  - Read Data stores only the data words.
+   //
+   // The header words have the same layout as the SD Card header (see
+   // rp.sv): word 1 = header words 1 and 2 in bits 2-17 and 20-35, word 2 =
+   // the two key words.  A data word is stored when both of its halves have
+   // been received.  If the RH word count runs out, the rest is discarded.
+   //
+   // Trace
+   //  DSRPA TEST-344, TEST-345
+   //
+
+   reg [15: 0] rdKEY0;                          // Key word 1
+   reg [17: 0] mrLEFT;                          // Left half of data word
+   reg [ 0:35] mrQ[0:3];                        // Words waiting for memory
+   reg [ 2: 0] mrWP;                            // Queue write pointer
+   reg [ 2: 0] mrRP;                            // Queue read pointer
+   reg [ 0:35] mrDATA;                          // DMA data
+   reg         mrBUSY;                          // DMA in progress
+   reg         mrWAIT;                          // Wait for RHWC to update
+   reg         mrREQ;                           // DMA request
+   reg         mrINCBA;                         // Increment bus address
+   reg         mrINCWC;                         // Increment word count
+
+   wire mrACTIVE = simDMD & rpDMD &
+                   ((rpSDOP == `sdopRDH) | (rpSDOP == `sdopRD)) &
+                   ((state == stateSEARCH)   | (state == stateRDPREHDR) |
+                    (state == stateRDHDR)    | (state == stateRDHDRGAP) |
+                    (state == stateRDDATA)   | (state == stateRDECC)    |
+                    (state == stateRDFIXECC));
+
+   //
+   // Last bit of a data half.  In 16-bit format the half is 16 bits and is
+   // stored right justified in 18 bits.
+   //
+
+   wire        mrLAST = (rpFMT22 & (bit_cnt == 15)) | (bit_cnt == 17);
+   wire [17:0] mrHALF = rpFMT22 ? {2'b0, shiftRD[17:2]} : shiftRD[17:0];
+
+   always @(posedge clk)
+     begin
+        if (rst | !mrACTIVE)
+          begin
+             rdKEY0  <= 0;
+             mrLEFT  <= 0;
+             mrWP    <= 0;
+             mrRP    <= 0;
+             mrDATA  <= 0;
+             mrBUSY  <= 0;
+             mrWAIT  <= 0;
+             mrREQ   <= 0;
+             mrINCBA <= 0;
+             mrINCWC <= 0;
+          end
+        else
+          begin
+             mrREQ   <= 0;
+             mrINCBA <= 0;
+             mrINCWC <= 0;
+
+             //
+             // Collect words from the bit stream
+             //
+
+             if (diag_clken & (state == stateRDHDR) & (bit_cnt == 15))
+               begin
+                  if (word_cnt == 2)
+                    rdKEY0 <= shiftRD[17:2];
+                  if ((word_cnt == 3) & (rpSDOP == `sdopRDH))
+                    begin
+                       mrQ[mrWP[1:0]]        <= {2'b0, rdHDR0, 2'b0, rdHDR1};
+                       mrQ[mrWP[1:0] + 2'd1] <= {2'b0, rdKEY0, 2'b0, shiftRD[17:2]};
+                       mrWP <= mrWP + 3'd2;
+                    end
+               end
+             else if (diag_clken & (state == stateRDDATA) & mrLAST)
+               begin
+                  if (!word_cnt[0])
+                    mrLEFT <= mrHALF;
+                  else
+                    begin
+                       mrQ[mrWP[1:0]] <= {mrLEFT, mrHALF};
+                       mrWP <= mrWP + 3'd1;
+                    end
+               end
+
+             //
+             // Send them to memory
+             //
+
+             if (mrBUSY)
+               begin
+                  if (maintACKI)
+                    begin
+                       mrINCBA <= 1;
+                       mrINCWC <= 1;
+                       mrBUSY  <= 0;
+                       mrWAIT  <= 1;
+                       mrRP    <= mrRP + 1'b1;
+                    end
+                  else
+                    mrREQ <= 1;
+               end
+             else if (mrWAIT)
+               mrWAIT <= 0;
+             else if (mrWP != mrRP)
+               begin
+                  if (rpWCZ)
+                    mrRP <= mrRP + 1'b1;
+                  else
+                    begin
+                       mrDATA <= mrQ[mrRP[1:0]];
+                       mrREQ  <= 1;
+                       mrBUSY <= 1;
+                    end
+               end
+          end
+     end
+
+   //
+   // Maintenance DMA outputs
+   //
+
+   assign maintREQO  = mwREQ   | mrREQ;
+   assign maintINCBA = mwINCBA | mrINCBA;
+   assign maintINCWC = mwINCWC | mrINCWC;
+   assign maintNPRO  = mrREQ;
+   assign maintDATAO = mrDATA;
+
+`else
+
+   assign maintREQO  = 0;
+   assign maintINCBA = 0;
+   assign maintINCWC = 0;
+   assign maintNPRO  = 0;
+   assign maintDATAO = 0;
+
+`endif
 
 endmodule

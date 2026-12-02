@@ -245,6 +245,51 @@ module SD (
    reg [23: 0] timeout;                 // Timeout
    reg [ 7: 0] state;                   // State
 
+   //
+   // Sector Header Memory
+   //
+   //  The SD Card image does not store sector headers.  Read Header and
+   //  Data normally makes the header from the sector address (see rp.sv),
+   //  but a header can hold anything the program wrote, for example bits
+   //  above the 10-bit cylinder address.  The last header written by Write
+   //  Header and Data is kept here with its SD sector address, and Read
+   //  Header and Data or Write Check Header and Data of that same sector
+   //  uses it instead of the made-up header.
+   //
+   // Trace
+   //  DSRPA TEST-357 writes cylinder 1024 (002000,,0) at cylinder 0 and
+   //  expects to read it back
+   //
+
+   reg         hmVALID;                 // Header memory valid
+   reg [31: 0] hmADDR;                  // Header memory sector address
+   reg [ 0:35] hmHDR1;                  // Header memory word 1
+   reg [ 0:35] hmHDR2;                  // Header memory word 2
+
+   always @(posedge clk)
+     begin
+        if (rst)
+          begin
+             hmVALID <= 0;
+             hmADDR  <= 0;
+             hmHDR1  <= 0;
+             hmHDR2  <= 0;
+          end
+        else if ((state == stateWRITEH01) & devACKI)
+          begin
+             hmVALID <= 1;
+             hmADDR  <= sectADDR;
+             hmHDR1  <= devDATAI;
+             hmHDR2  <= rpSDHDR2;
+          end
+        else if ((state == stateWRITEH04) & devACKI)
+          hmHDR2 <= devDATAI;
+     end
+
+   wire        hmHIT  = hmVALID & (hmADDR == sectADDR);
+   wire [ 0:35] sdHDR1 = hmHIT ? hmHDR1 : rpSDHDR1;
+   wire [ 0:35] sdHDR2 = hmHIT ? hmHDR2 : rpSDHDR2;
+
    always @(posedge clk)
      begin
         if (rst)
@@ -1160,7 +1205,7 @@ module SD (
                     else
                       begin
                          devREQO  <= 1;
-                         devDATAO <= rpSDHDR1;
+                         devDATAO <= sdHDR1;
                          state    <= stateREADH01;
                       end
                  end
@@ -1204,7 +1249,7 @@ module SD (
                     else
                       begin
                          devREQO  <= 1;
-                         devDATAO <= rpSDHDR2;
+                         devDATAO <= sdHDR2;
                          state    <= stateREADH04;
                       end
                  end
@@ -1652,8 +1697,9 @@ module SD (
                // stateWRITEH00
                //  Read first word of sector header from memory.
                //  The SD Card image does not store headers so the header
-               //  words are discarded.  Write Header and Data takes a
-               //  header before every sector.
+               //  words are only kept in the header memory (above).
+               //  Write Header and Data takes a header before every
+               //  sector.
                //
 
                stateWRITEH00:
@@ -2338,7 +2384,7 @@ module SD (
                       begin
                          sdINCBA  <= 1;
                          sdINCWC  <= 1;
-                         sdSETWCE <= (rpSDHDR1 != devDATAI);
+                         sdSETWCE <= (sdHDR1 != devDATAI);
                          state    <= stateWRCHKH02;
                       end
                     else
@@ -2382,7 +2428,7 @@ module SD (
                       begin
                          sdINCBA  <= 1;
                          sdINCWC  <= 1;
-                         sdSETWCE <= (rpSDHDR2 != devDATAI);
+                         sdSETWCE <= (sdHDR2 != devDATAI);
                          state    <= stateWRCHKH05;
                       end
                     else
