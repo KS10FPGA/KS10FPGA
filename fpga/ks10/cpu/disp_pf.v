@@ -112,7 +112,7 @@ module DISP_PF (
       input  wire [ 0:  3] pageFLAGS,   // Page Flags
       input  wire          timerINTR,   // Timer Interrupt
       input  wire          piINTR,      // CPU Interrupt
-      input  wire          nxmINTR,     // NXM Interrupt
+      input  wire          nxmERR,      // NXM Page Fail
       output reg           pageFAIL,    // Page Fail
       output reg  [ 0:  3] dispPF       // Page Fail Dispatch
    );
@@ -272,7 +272,12 @@ module DISP_PF (
    // Interrupt enable
    //
    // Details
-   //  NXM interrupts are only dispatched after an instruction fetch.
+   //  An NXM is dispatched on the MEM WAIT of the cycle that timed out
+   //  (see nxm.v), whatever kind of cycle it was.  A physical reference
+   //  can NXM too: DSKEC's page table walk reads 3,,055021 and expects the
+   //  NXM page fail word 371003,,055021 (370000 plus the VMA flags and
+   //  address).  Previously an NXM was only dispatched after an
+   //  instruction fetch.
    //
    //  PI and 1 ms timer interrupts are also dispatched on the MEM WAIT of
    //  any memory cycle that is not physical (intrMEM).  The microcode
@@ -334,7 +339,7 @@ module DISP_PF (
      begin
         pageFAIL <= 0;
         dispatch <= dispNONE;
-        if (intrEN & nxmINTR)
+        if ((intrEN | memWAIT) & nxmERR)
           begin
              pageFAIL <= 1;
              dispatch <= dispNXM;

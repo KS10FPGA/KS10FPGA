@@ -45,64 +45,79 @@ module NXM (
       input  wire         rst,          // Reset
       input  wire [ 0:35] cpuADDRO,     // Bus Address
       input  wire         cpuREQO,      // Bus Request
+      input  wire         cpuGNT,       // Bus Grant
       input  wire         cpuACKI,      // Bus Acknowledge
       output wire         memWAIT,      // Wait for Memory
-      output wire         nxmINTR       // Non-existant Memory Interrupt
+      output wire         nxmINTR,      // Non-existant Memory Interrupt
+      output wire         nxmERR        // Non-existant Memory Page Fail
    );
 
    //
    // Bus Flags
    //
 
-   wire busIO = `busIO(cpuADDRO);
+   wire busIO  = `busIO(cpuADDRO);
+   wire memREQ = !busIO & cpuREQO;
 
    //
    // Bus Monitor
    //
    // Details
-   //  Wait for Bus ACK on memory accesses.  Generate a NXM Interrupt on memory
-   //  cycles that are never acknowledged.
+   //  Wait for Bus ACK on memory accesses.  The memory acknowledges in the
+   //  same clock that the CPU has the bus, so a memory cycle that has had
+   //  the bus for tDONE clocks without an acknowledge is to non-existent
+   //  memory.  This happens only when the console limits memory to 512K
+   //  words (see mem.sv).
    //
-   // FIXME
-   //  Just delete this.  NXM can't happen.
+   //  The CPU holds its bus request until the VMA is loaded again, so the
+   //  timeout only counts clocks when the CPU has the bus (a UBA DMA cycle
+   //  can hold the bus for a long time) and it runs once per cycle.  When
+   //  it expires:
+   //
+   //   - nxmINTR sets the APR NXM flag (one clock).
+   //   - the CPU stops waiting for the memory (memWAIT).
+   //   - nxmERR asks for an NXM page fail on the MEM WAIT (disp_pf.v).
+   //
+   //  The NXM state clears when the cycle ends (the page fail drops the
+   //  request) or when a later cycle is acknowledged.
+   //
+   //  Previously the timeout reloaded for as long as the request was held,
+   //  so an unacknowledged memory cycle hung the CPU.
    //
 
    localparam [0:3] tDONE = 15;
    reg        [0:3] timeout;
+   reg              nxmDONE;
+
+   wire nxmSET = memREQ & cpuGNT & !cpuACKI & !nxmDONE & (timeout == tDONE);
 
    always @(posedge clk)
      begin
         if (rst)
-          timeout <= 0;
-        else
           begin
-             if (!busIO & cpuREQO & !cpuACKI)
-               timeout <= tDONE;
-             else if (cpuACKI)
-               timeout <= 0;
-             else if (timeout != 0)
-               timeout <= timeout - 1'b1;
+             timeout <= 0;
+             nxmDONE <= 0;
           end
+        else if (!memREQ | cpuACKI)
+          begin
+             timeout <= 0;
+             nxmDONE <= 0;
+          end
+        else if (nxmSET)
+          nxmDONE <= 1;
+        else if (cpuGNT & !nxmDONE)
+          timeout <= timeout + 1'b1;
      end
 
-   //
-   // Wait for memory cycle ACK.  Timeout if no ACK occurs.
-   //
-
-   assign memWAIT = ((!busIO & cpuREQO & !cpuACKI) |
-                     (timeout != 0)    & !cpuACKI);
+   assign memWAIT = memREQ & !cpuACKI & !nxmDONE;
+   assign nxmINTR = nxmSET;
+   assign nxmERR  = nxmDONE;
 
    //
-   // Generate an NXM trap
+   // Print NXM in simulation
    //
-
-   assign nxmINTR = (timeout == 1);
 
 `ifndef SYNTHESIS
-
-   //
-   // Whine about unacked bus cycles
-   //
 
    always @(posedge clk)
      begin

@@ -87,6 +87,7 @@ module CPU (
 
    wire  memory_cycle = 0;      // FIXME
    logic nxmINTR;               // Non-existent memory interrupt
+   logic nxmERR;                // Non-existent memory page fail
    logic memWAIT;               // Wait for memory
    logic ioWAIT;                // Wait for memory
    logic ioBUSY;                // IO is busy
@@ -324,7 +325,7 @@ module CPU (
       .aprFLAGS         (aprFLAGS),
       .pageFLAGS        (pageFLAGS),
       .piINTR           (piINTR),
-      .nxmINTR          (nxmINTR),
+      .nxmERR           (nxmERR),
       .timerINTR        (timerINTR),
       .pageFAIL         (pageFAIL),
       .dispPF           (dispPF)
@@ -546,9 +547,11 @@ module CPU (
       .rst              (rst),
       .cpuADDRO         (cpuBUS.busADDRO),
       .cpuREQO          (cpuBUS.busREQO),
+      .cpuGNT           (cpuBUS.busREQI),
       .cpuACKI          (cpuBUS.busACKI),
       .memWAIT          (memWAIT),
-      .nxmINTR          (nxmINTR)
+      .nxmINTR          (nxmINTR),
+      .nxmERR           (nxmERR)
    );
 
    //
