@@ -206,11 +206,18 @@ module TIMING (
    // microinstruction that waits for a memory read, until the read data
    // would have arrived.
    //
+   // Never stall in reset.  The microsequencer only loads microword 0 when
+   // it is clock enabled, and uTICKS is held at zero in reset.  If the
+   // speed bit is already set when the console resets the CPU, the
+   // microinstruction register would keep the old microword (for example
+   // a return from the halt loop) and run it from an empty stack when
+   // reset is released.
+   //
 
    wire [0:3] uNEED  = 4'd2 + {1'b0, `cromT};
    wire       uSHORT = ({1'b0, uTICKS} < uNEED);
    wire       mSHORT = memWAITUI & ksREAD & (memTICKS < 3'd5);
-   wire       slowWAIT = ksSPEED & !ksINH & !`cromMULTISHIFT & (uSHORT | mSHORT);
+   wire       slowWAIT = ksSPEED & !rst & !ksINH & !`cromMULTISHIFT & (uSHORT | mSHORT);
 
    //
    // Clock enables
