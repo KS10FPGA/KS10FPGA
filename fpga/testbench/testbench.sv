@@ -295,6 +295,17 @@ module testbench;
                       statNXMNXD    = 32'h00000200,
                       statGO        = 32'h00010000;
 
+   //
+   // Memory limit.  Define SIM_MEM512K to limit memory to 512K words, as
+   // on a real KS10 (cp --memsize=512k).
+   //
+
+`ifdef SIM_MEM512K
+   localparam [ 0:31] statMEM512K   = 32'h00000800;
+`else
+   localparam [ 0:31] statMEM512K   = 0;
+`endif
+
    localparam [ 0:35] valREGCIR     = {18'o254000, `STARTADDR};
 
    //
@@ -728,7 +739,7 @@ module testbench;
         // Release RESET and set RUN.
         //
 
-        conWRITE32(addrREGSTATUS, statRUN);
+        conWRITE32(addrREGSTATUS, statRUN | statMEM512K);
         $display("[%11.3f] KS10: Starting KS10", $time/1.0e3);
 
         //
@@ -771,9 +782,9 @@ module testbench;
              //
 
 `ifdef ENABLE_TIMER
-             conWRITE32(addrREGSTATUS, (statEXEC | statCONT | statRUN | statTRAPEN | statTIMEREN));
+             conWRITE32(addrREGSTATUS, (statEXEC | statCONT | statRUN | statTRAPEN | statTIMEREN | statMEM512K));
 `else
-             conWRITE32(addrREGSTATUS, (statEXEC | statCONT | statRUN | statTRAPEN));
+             conWRITE32(addrREGSTATUS, (statEXEC | statCONT | statRUN | statTRAPEN | statMEM512K));
 `endif
           end
 

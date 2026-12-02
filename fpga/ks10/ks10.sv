@@ -310,6 +310,7 @@ module KS10 (
    wire         cslTRAPEN;              // Console Trap Enable
    wire         cslTIMEREN;             // Console Timer Enable
    wire         cslCACHEEN;             // Console Cache Enable
+   wire         cslMEM512K;             // Console Limit memory to 512K words
    wire         cslINTR;                // Console Interrupt to KS10
    wire         cslINTRO;               // KS10 Interrupt to Console
 
@@ -550,6 +551,7 @@ module KS10 (
       .cslTIMEREN       (cslTIMEREN),
       .cslTRAPEN        (cslTRAPEN),
       .cslCACHEEN       (cslCACHEEN),
+      .cslMEM512K       (cslMEM512K),
       .cslINTR          (cslINTR),
       .cslRESET         (cpuRST),
       // DUP11 Interface
@@ -591,6 +593,7 @@ module KS10 (
 
    MEM uMEM (
       .rst              (rst),
+      .memMAX512K       (cslMEM512K),
       .memCLK           (clk),
       .clkT             (clkT),
       .memBUS           (memBUS),

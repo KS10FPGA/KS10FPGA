@@ -203,6 +203,7 @@ class ks10_t {
 
         enum concsr_bits_t : uint32_t {
             statGO      = 0x00010000,                   //!< GO
+            statMEM512K = 0x00000800,                   //!< Limit memory to 512K words
             statNXMNXD  = 0x00000200,                   //!< NXM/NXD
             statHALT    = 0x00000100,                   //!< HALT
             statRUN     = 0x00000080,                   //!< RUN
@@ -405,6 +406,8 @@ class ks10_t {
         static void trapEnable(bool enable);
         static bool cacheEnable(void);
         static void cacheEnable(bool enable);
+        static bool mem512K(void);
+        static void mem512K(bool enable);
         static bool cpuReset(void);
         static void cpuReset(bool enable);
         static void cpuIntr(void);
@@ -1699,6 +1702,53 @@ inline void ks10_t::__cacheEnable(bool enable) {
 inline void ks10_t::cacheEnable(bool enable) {
     lockMutex();
     __cacheEnable(enable);
+    unlockMutex();
+}
+
+//!
+//! \brief
+//!    Report whether memory is limited to 512K words.
+//!
+//! \returns
+//!    Returns <b>true</b> if memory is limited to 512K words and
+//!    <b>false</b> if all 1024K words are used.
+//!
+//! \note
+//!    This function is thread safe.
+//!
+
+inline bool ks10_t::mem512K(void) {
+    lockMutex();
+    bool ret = __readRegStat() & statMEM512K;
+    unlockMutex();
+    return ret;
+}
+
+//!
+//! \brief
+//!    Limit memory to 512K words.
+//!
+//! \details
+//!    The FPGA has 1024K words of memory.  A real KS10 has at most 512K
+//!    words and some diagnostics (DSKEC) expect a non-existent memory
+//!    error above that.  When the limit is set, memory at or above 512K
+//!    words gives an NXM.
+//!
+//! \param
+//!    enable is <b>true</b> to limit memory to 512K words or <b>false</b>
+//!    to use all 1024K words.
+//!
+//! \note
+//!    This function is thread safe.
+//!
+
+inline void ks10_t::mem512K(bool enable) {
+    lockMutex();
+    if (enable) {
+        __writeRegStat(__readRegStat() | statMEM512K);
+    } else {
+        __writeRegStat(__readRegStat() & ~statMEM512K);
+    }
     unlockMutex();
 }
 

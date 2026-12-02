@@ -49,6 +49,7 @@
 `define cslNXMNXD(reg)  (reg[22])
 `define cslHALT(reg)    (reg[23])
 `define cslRUN(reg)     (reg[24])
+`define cslMEM512K(reg) (reg[20])
 `define cslCONT(reg)    (reg[25])
 `define cslEXEC(reg)    (reg[26])
 `define cslTIMEREN(reg) (reg[27])
