@@ -198,6 +198,19 @@ int main(int argc, char *argv[]) {
     };
 
     //
+    // Make stdin unbuffered.  The command line and the KS10 terminal loops
+    // use select() on STDIN_FILENO to see if a key is waiting and then read
+    // it with getchar().  With a buffered stdin, getchar() reads a whole
+    // escape sequence (an arrow key is <ESC>[A) and returns only the first
+    // character; the rest waits in the stdio buffer, which select() can't
+    // see, until the next key is pressed.  An arrow key then took effect on
+    // the next key press, so pressing Enter could recall a different
+    // command and execute it.
+    //
+
+    setvbuf(stdin, NULL, _IONBF, 0);
+
+    //
     // Print startup message
     //
 
