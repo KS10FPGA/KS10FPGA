@@ -60,6 +60,7 @@ module CPU (
       input  wire          cslTIMEREN,  // Timer Enable
       input  wire          cslTRAPEN,   // Enable Traps
       input  wire          cslCACHEEN,  // Enable Cache
+      input  wire          cslKSSPEED,  // Run at KS10 speed
       input  wire          cslINTRI,    // Console Interrupt to CPU
       output logic         cslINTRO,    // CPU Interrupt to Console
       output logic [ 0:35] cpuADDRO,    // CPU Addr and Flags
@@ -191,6 +192,7 @@ module CPU (
 
    logic         clkenDP;       // Clock Enable for Datapaths
    logic         clkenCR;       // Clock Enable for Control ROM
+   logic         ksWAIT;        // KS10 speed stretch in progress
 
    //
    // Optional DPBUS Latch
@@ -224,10 +226,15 @@ module CPU (
       .clk              (clkT[1]),
       .rst              (rst),
       .crom             (crom),
+      .drom             (drom),
       .feSIGN           (feSIGN),
       .busWAIT          (memWAIT | ioWAIT),
+      .ksSPEED          (cslKSSPEED),
+      .ksINH            (`busIO(cpuBUS.busADDRO)),
+      .ksREAD           (cpuBUS.busREQO & !`busIO(cpuBUS.busADDRO) & `busREAD(cpuBUS.busADDRO)),
       .clkenDP          (clkenDP),
-      .clkenCR          (clkenCR)
+      .clkenCR          (clkenCR),
+      .ksWAIT           (ksWAIT)
    );
 
    //
@@ -608,7 +615,7 @@ module CPU (
    RAMFILE uRAMFILE (
       .clk              (clkT[2]),
       .rst              (rst),
-      .clken            (!pageFAIL),
+      .clken            (!pageFAIL & !ksWAIT),
       .crom             (crom),
       .dbus             (dbus),
       .regIR            (regIR),

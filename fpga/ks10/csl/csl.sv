@@ -228,6 +228,7 @@ module CSL (
       output logic         cslTIMEREN,  // Timer Enable
       output logic         cslTRAPEN,   // Trap Enable
       output logic         cslCACHEEN,  // Cache Enable
+      output logic         cslKSSPEED,  // Run at KS10 speed
       output logic         cslMEM512K,  // Limit memory to 512K words
       output logic         cslINTR,     // Interrupt KS10
       output logic         cslRESET,    // Reset KS10
@@ -584,7 +585,7 @@ module CSL (
    //
 
    wire cslGOSTAT = cslBUS.busREQO;
-   wire [0:31] regSTAT   = {15'b0, cslGOSTAT, 4'b0, cslMEM512K, 1'b0, regCONCSR[22], cpuHALT, cpuRUN, cpuCONT, cpuEXEC, cslTIMEREN, cslTRAPEN, cslCACHEEN, 1'b0, cslRESET};
+   wire [0:31] regSTAT   = {15'b0, cslGOSTAT, 4'b0, cslMEM512K, cslKSSPEED, regCONCSR[22], cpuHALT, cpuRUN, cpuCONT, cpuEXEC, cslTIMEREN, cslTRAPEN, cslCACHEEN, 1'b0, cslRESET};
    wire [0:31] regLPRD   = {6'b0, lpCONFIG, lpOFFDBG, lpSIXLPI, lpOVFU, lpONLINE};
    wire [0:31] regDUPRD  = {dupTXE, 3'b0, dupRI, dupCTS, dupDSR, dupDCD, dupTXFIFO, dupRXF, dupDTR, dupRTS, 1'b0, dupH325, dupW3, dupW5, dupW6, 8'b0};
 
@@ -673,6 +674,7 @@ module CSL (
    assign cslTIMEREN = `cslTIMEREN(regCONCSR);
    assign cslTRAPEN  = `cslTRAPEN(regCONCSR);
    assign cslCACHEEN = `cslCACHEEN(regCONCSR);
+   assign cslKSSPEED = `cslKSSPEED(regCONCSR);
    assign cslMEM512K = `cslMEM512K(regCONCSR);
    assign cslRESET   = `cslRESET(regCONCSR);
 

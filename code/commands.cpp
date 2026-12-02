@@ -1089,6 +1089,8 @@ bool command_t::cmdCPU(int argc, char *argv[]) {
         "  --cache[={en[able] | di[sable]}]  Control cache\n"
         "  --timer[={en[able] | di[sable]}]  Enable timer\n"
         "  --trap[={en[able]  | di[sable]}]  Enable traps\n"
+        "  --speed[={full | ks10}]           CPU speed: full FPGA speed, or KS10\n"
+        "                                    speed for timing-dependent diagnostics\n"
         "  --memsize[={512k | 1m}]           Memory size: 512K words (as a real\n"
         "                                    KS10) or all 1024K words\n"
         "\n";
@@ -1108,8 +1110,9 @@ bool command_t::cmdCPU(int argc, char *argv[]) {
         {"halt",     no_argument,       0, 0},  // 11
         {"si",       optional_argument, 0, 0},  // 12
         {"step",     optional_argument, 0, 0},  // 13
-        {"memsize",  optional_argument, 0, 0},  // 14
-        {0,          0,                 0, 0},  // 15
+        {"speed",    optional_argument, 0, 0},  // 14
+        {"memsize",  optional_argument, 0, 0},  // 15
+        {0,          0,                 0, 0},  // 16
     };
 
     if (argc == 1) {
@@ -1117,11 +1120,13 @@ bool command_t::cmdCPU(int argc, char *argv[]) {
                "cp: Cache %s\n"
                "    Traps %s\n"
                "    Timer %s\n"
+               "    Speed %s\n"
                "    Memory %s\n"
                "\n",
                ks10_t::cacheEnable() ? "enabled" : "disabled",
                ks10_t::trapEnable()  ? "enabled" : "disabled",
                ks10_t::timerEnable() ? "enabled" : "disabled",
+               ks10_t::ksSpeed()     ? "KS10"    : "full",
                ks10_t::mem512K()     ? "512K words" : "1024K words");
         return true;
     }
@@ -1232,7 +1237,20 @@ bool command_t::cmdCPU(int argc, char *argv[]) {
                         }
                     }
                     break;
-                case 14: // --memsize
+                case 14: // --speed
+                    if (optarg == NULL) {
+                        printf("cp speed: CPU runs at %s speed\n", ks10_t::ksSpeed() ? "KS10" : "full");
+                    } else if (toupper(optarg[0]) == 'F') {
+                        ks10_t::ksSpeed(false);
+                        printf("cp speed: CPU runs at full speed\n");
+                    } else if (toupper(optarg[0]) == 'K') {
+                        ks10_t::ksSpeed(true);
+                        printf("cp speed: CPU runs at KS10 speed\n");
+                    } else {
+                        printf("cp speed: unrecognized option \'--%s=%s\'\n", options[index].name, optarg);
+                    }
+                    break;
+                case 15: // --memsize
                     if (optarg == NULL) {
                         printf("cp memsize: memory is %s\n", ks10_t::mem512K() ? "512K words" : "1024K words");
                     } else if (optarg[0] == '5') {

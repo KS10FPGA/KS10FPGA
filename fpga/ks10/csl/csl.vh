@@ -55,6 +55,7 @@
 `define cslTIMEREN(reg) (reg[27])
 `define cslTRAPEN(reg)  (reg[28])
 `define cslCACHEEN(reg) (reg[29])
+`define cslKSSPEED(reg) (reg[21])
 `define cslINTR(reg)    (reg[30])
 `define cslRESET(reg)   (reg[31])
 

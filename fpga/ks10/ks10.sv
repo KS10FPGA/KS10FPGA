@@ -310,6 +310,7 @@ module KS10 (
    wire         cslTRAPEN;              // Console Trap Enable
    wire         cslTIMEREN;             // Console Timer Enable
    wire         cslCACHEEN;             // Console Cache Enable
+   wire         cslKSSPEED;             // Console KS10 Speed
    wire         cslMEM512K;             // Console Limit memory to 512K words
    wire         cslINTR;                // Console Interrupt to KS10
    wire         cslINTRO;               // KS10 Interrupt to Console
@@ -502,6 +503,7 @@ module KS10 (
       .cslTIMEREN       (cslTIMEREN),
       .cslTRAPEN        (cslTRAPEN),
       .cslCACHEEN       (cslCACHEEN),
+      .cslKSSPEED       (cslKSSPEED),
       .cslINTRI         (cslINTR),
       .cslINTRO         (cslINTRO),
       // Trace
@@ -551,6 +553,7 @@ module KS10 (
       .cslTIMEREN       (cslTIMEREN),
       .cslTRAPEN        (cslTRAPEN),
       .cslCACHEEN       (cslCACHEEN),
+      .cslKSSPEED       (cslKSSPEED),
       .cslMEM512K       (cslMEM512K),
       .cslINTR          (cslINTR),
       .cslRESET         (cpuRST),
