@@ -113,7 +113,7 @@ module LIFO #(
    always_ff @(posedge clk)
      begin
         if (rst | clr)
-          rd_addr <= BUFSIZE - 1;
+          rd_addr <= rd_addr'(BUFSIZE - 1);
         else if (clken)
           begin
              if (push & !pop)
