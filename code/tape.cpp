@@ -590,9 +590,9 @@ void tape_t::erase(uint64_t mtDIR) {
         DEBUG_ERASE("TAPE: Unit %d: Header - bytes was %ld.\n", unit, remain);
 
         writeHeader(remain);
-        fseek(fp, remain, SEEK_CUR);
+        fseek(fp, padded(remain), SEEK_CUR);
         writeHeader(remain);
-        fseek(fp, -(remain + 2 * (long)sizeof(header)), SEEK_CUR);
+        fseek(fp, -(padded(remain) + 2 * (long)sizeof(header)), SEEK_CUR);
 
     } else {
 
@@ -713,22 +713,23 @@ void tape_t::spaceForward(uint64_t /*mtDIR*/) {
             reccnt += 1;
 
             //
-            // Skip forward over the record data and the header that follows the data
+            // Skip forward over the record data (and the pad byte of an odd
+            // length record) and the header that follows the data.
             // This should not fail at EOF.  We've already validated the tape file.
             //
             // Note: fseek() doesn't fail if you seek past end-of-file.
             //
 
 #ifdef PARANOID
-            if (ftell(fp) + (long)length + (long)sizeof(header) > fsize) {
+            if (ftell(fp) + padded(length) + (long)sizeof(header) > fsize) {
                 DEBUG_SPCFWD("TAPE: Unit %d: Space Forward. Would space forward past EOT.\n", unit);
                 done = true;
                 break;
             } else {
-                fseek(fp, length + sizeof(header), SEEK_CUR);
+                fseek(fp, padded(length) + (long)sizeof(header), SEEK_CUR);
             }
 #else
-            fseek(fp, length + sizeof(header), SEEK_CUR);
+            fseek(fp, padded(length) + (long)sizeof(header), SEEK_CUR);
 #endif
 
             //
@@ -837,20 +838,21 @@ void tape_t::spaceReverse(uint64_t /*mtDIR*/) {
             reccnt -= 1;
 
             //
-            // Skip reverse over the record data and the header that preceeds the data
+            // Skip reverse over the record data (and the pad byte of an odd
+            // length record) and the header that preceeds the data.
             // This should not fail at BOF. We've already validated the tape file.
             //
 
 #ifdef PARANOID
-            if (ftell(fp) - (long)length - (long)sizeof(header) < 0) {
+            if (ftell(fp) - padded(length) - (long)sizeof(header) < 0) {
                 DEBUG_SPCREV("TAPE: Unit %d: Space Reverse. Would space backward past BOT.\n", unit);
                 done = true;
                 break;
             } else {
-                fseek(fp, -(length + sizeof(header)), SEEK_CUR);
+                fseek(fp, -(padded(length) + (long)sizeof(header)), SEEK_CUR);
             }
 #else
-            fseek(fp, -(length + sizeof(header)), SEEK_CUR);
+            fseek(fp, -(padded(length) + (long)sizeof(header)), SEEK_CUR);
 #endif
 
             //
@@ -1049,6 +1051,15 @@ void tape_t::writeForward(uint64_t mtDIR) {
     reccnt += 1;
 
     //
+    // Pad an odd length record to an even number of bytes if this tape file
+    // uses the SIMH layout.
+    //
+
+    if (padOdd && (length & 1)) {
+        fputc(0, fp);
+    }
+
+    //
     // Write the end header and save the footer position. Update file size
     //
 
@@ -1165,6 +1176,12 @@ void tape_t::readForward(uint64_t mtDIR) {
             reccnt += 1;
 
             //
+            // Start of the record data in the tape file
+            //
+
+            long dataPos = ftell(fp);
+
+            //
             // Cross the inter-record gap.
             //
 
@@ -1249,10 +1266,12 @@ void tape_t::readForward(uint64_t mtDIR) {
             }
 
             //
-            // Skip over the post-record header
+            // Skip over any data that was not transferred, the pad byte of an
+            // odd length record, and the post-record header.
             // This should not fail at EOF. We've already validated the tape file.
             //
 
+            fseek(fp, dataPos + padded(length), SEEK_SET);
             readHeader();
 
             //
@@ -1385,6 +1404,14 @@ void tape_t::readReverse(uint64_t mtDIR) {
             reccnt -= 1;
 
             //
+            // Start of the record data in the tape file.  The data of an odd
+            // length record is followed by a pad byte, which is skipped.
+            //
+
+            long dataPos = ftell(fp) - padded(length);
+            fseek(fp, dataPos + length, SEEK_SET);
+
+            //
             // Cross the inter-record gap.
             //
 
@@ -1475,13 +1502,12 @@ void tape_t::readReverse(uint64_t mtDIR) {
             }
 
             //
-            // Skip post-record header
+            // Skip over any data that was not transferred and the header that
+            // precedes the record.
             // This should not fail at BOF. We've already validated the tape file.
             //
 
-            fseek(fp, -sizeof(header), SEEK_CUR);
-            readHeader();
-            fseek(fp, -sizeof(header), SEEK_CUR);
+            fseek(fp, dataPos - (long)sizeof(header), SEEK_SET);
 
             //
             // Wait for the tape to pass the start of the record
@@ -1686,6 +1712,8 @@ void tape_t::processCommand(void) {
 
 void tape_t::validate(void) {
 
+    padOdd = true;
+
     //
     // An empty file is a blank tape.  There is nothing to validate.
     //
@@ -1695,10 +1723,56 @@ void tape_t::validate(void) {
         return;
     }
 
-    bool lastTM = false;
-    bool mismatch = false;
+    //
+    // Try the SIMH layout (odd length records padded) first, then the layout
+    // without padding.
+    //
+
     bool logicalEOT = false;
     bool physicalEOT = false;
+    bool mismatch = validateWalk(logicalEOT, physicalEOT);
+    if (mismatch) {
+        padOdd = false;
+        mismatch = validateWalk(logicalEOT, physicalEOT);
+        if (mismatch) {
+            padOdd = true;
+            validateWalk(logicalEOT, physicalEOT);
+        }
+    }
+
+    fseek(fp, 0L, SEEK_SET);
+
+    if (mismatch) {
+        printf("TAPE: Unit %d: %sTape file is invalid. Found header and footer mismatches.%s\n", unit, vt100fg_red, vt100at_rst);
+    } else if (physicalEOT && !logicalEOT) {
+        printf("TAPE: Unit %d: %sTape file is invalid. Missing logical EOT.%s\n", unit, vt100fg_red, vt100at_rst);
+    } else if (!padOdd) {
+        printf("TAPE: Unit %d: Tape file is valid. Odd length records are not padded.\n", unit);
+    } else {
+        printf("TAPE: Unit %d: Tape file is valid.\n", unit);
+    }
+}
+
+//!
+//! \brief
+//!    Follow the records of the tape file from the beginning.
+//!
+//! \details
+//!    The record lengths are rounded with padded(), so this checks the tape
+//!    file against the current odd length record layout.
+//!
+//! \returns
+//!    True if a header and footer did not match.
+//!
+
+bool tape_t::validateWalk(bool &logicalEOT, bool &physicalEOT) {
+
+    fseek(fp, 0L, SEEK_SET);
+
+    bool lastTM = false;
+    bool mismatch = false;
+    logicalEOT = false;
+    physicalEOT = false;
     for (;;) {
         uint32_t header = readHeader();
         DEBUG_VALIDATE("TAPE: Unit %d: Header = 0x%08x, pos=%ld\n", unit, header, ftell(fp));
@@ -1726,25 +1800,18 @@ void tape_t::validate(void) {
         } else {
             lastTM = false;
             uint32_t length = header & 0xffff;
-            fseek(fp, length, SEEK_CUR);
+            fseek(fp, padded(length), SEEK_CUR);
             uint32_t footer = readHeader();
             DEBUG_VALIDATE("TAPE: Unit %d: Footer = 0x%08x, pos=%ld\n", unit, footer, ftell(fp));
             if (header != footer) {
                 DEBUG_VALIDATE("TAPE: Unit %d: Header and footer mismatch.\n", unit);
                 mismatch = true;
+                break;
             }
         }
     }
 
-    fseek(fp, 0L, SEEK_SET);
-
-    if (mismatch) {
-        printf("TAPE: Unit %d: %sTape file is invalid. Found header and footer mismatches.%s\n", unit, vt100fg_red, vt100at_rst);
-    } else if (physicalEOT && !logicalEOT) {
-        printf("TAPE: Unit %d: %sTape file is invalid. Missing logical EOT.%s\n", unit, vt100fg_red, vt100at_rst);
-    } else {
-        printf("TAPE: Unit %d: Tape file is valid.\n", unit);
-    }
+    return mismatch;
 }
 
 //!
