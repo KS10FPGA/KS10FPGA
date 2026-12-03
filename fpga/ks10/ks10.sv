@@ -4,7 +4,7 @@
 //
 // Brief
 //   KS10 System
-//
+//deb
 // Details
 //   The system consists of a Clock Generator, a CPU, a Bus Arbiter, a Memory
 //   Controller, two Unibus Interfaces, and Console Interface, a DZ11 Terminal
@@ -632,6 +632,7 @@ module KS10 (
    // Debug Interface
    //
 
+`ifndef SYNTHESIS      
    DEBUG uDEBUG (
       .rst              (cpuRST),
       .clk              (cpuCLK),
@@ -640,6 +641,7 @@ module KS10 (
       .regsLOAD         (regsLOAD),
       .vmaLOAD          (vmaLOAD)
    );
+`endif      
 
 `ifdef UBA1
 
