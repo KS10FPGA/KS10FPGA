@@ -68,6 +68,7 @@ class tape_t {
         bool statEOT;                   //!< EOT state
         bool physEOT;                   //!< Ran off the end of the tape file
         bool lastTM;                    //!< TM state
+        bool padOdd;                    //!< Odd length records are padded
         FILE *fp;                       //!< File pointer
         std::thread thread;             //!< Thread object
 
@@ -231,6 +232,29 @@ class tape_t {
 
         //!
         //! \brief
+        //!    Space used by the data of a record in the tape file.
+        //!
+        //! \details
+        //!    SIMH tape files pad the data of an odd length record with one
+        //!    byte so that the footer starts on an even boundary.  The pad
+        //!    byte is not part of the record.  Some other tape files (E11,
+        //!    for example) do not pad odd length records.  validate() finds
+        //!    out which layout the tape file uses.
+        //!
+        //! \param length -
+        //!    Record length in bytes
+        //!
+        //! \returns
+        //!    The record length, rounded up to an even number of bytes if
+        //!    odd length records are padded
+        //!
+
+        long padded(uint32_t length) const {
+            return (long)length + (padOdd ? (long)(length & 1) : 0);
+        }
+
+        //!
+        //! \brief
         //!    Calculate the number of bytes per tape.
         //!
         //! \details
@@ -298,6 +322,7 @@ class tape_t {
         void readForward(uint64_t mtDIR);
         void readReverse(uint64_t mtDIR);
         void validate(void);
+        bool validateWalk(bool &logicalEOT, bool &physicalEOT);
         void close(void);
         void processCommand(void);
         void processThread(void);
