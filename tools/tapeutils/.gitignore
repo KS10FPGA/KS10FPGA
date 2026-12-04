@@ -1,0 +1,11 @@
+*~
+*.o
+*.d
+*.exe
+tapecopy
+tapedump
+taperead
+tapewrite
+read20
+t10backup
+tapex
