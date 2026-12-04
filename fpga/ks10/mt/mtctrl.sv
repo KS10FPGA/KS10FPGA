@@ -1010,6 +1010,13 @@ module MTCTRL (
                //  These are commands that don't exchange data.
                //  The software sets READY when it is completed.
                //
+               //  A command that doesn't transfer data reports its
+               //  completion with ATA.  The RH11 only signals RDY for
+               //  data transfers, so without ATA the program never sees
+               //  the end of a space, write tape mark or erase.  TOPS-20
+               //  waits for the attention interrupt and reports OVRDTA
+               //  (overdue transfer) when it doesn't arrive.
+               //
 
                stateEXECCMD:
                  if (mtREADY)
@@ -1028,10 +1035,12 @@ module MTCTRL (
                         `mtCS1_FUN_SPCFWD:
                           begin
                              mtFWD <= 1;
+                             mtATA <= 1;
                           end
                         `mtCS1_FUN_SPCREV:
                           begin
                              mtFWD <= 0;
+                             mtATA <= 1;
                           end
                       endcase
                       state <= stateDONE;
