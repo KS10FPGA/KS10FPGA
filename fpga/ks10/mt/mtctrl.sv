@@ -75,7 +75,7 @@ module MTCTRL (
       input  wire          mtFUNGO,             // GO bit
       input  wire  [ 2: 0] mtSS,                // Slave Select
       output logic         mtGO,                // GO
-      output logic         mtPIP,               // Positioning in progress
+      output wire          mtPIP,               // Positioning in progress
       output logic         mtACCL,              // Tape drive acceleration
       output logic         mtATA,               // Attention
       output logic         mtDRY,               // Tape drive is ready
@@ -160,6 +160,96 @@ module MTCTRL (
                     stateWRITE1    = 17,        // Write forward
                     stateWRITE2    = 18,        // Write forward
                     stateDONE      = 31;        // Done
+
+   //
+   // Command latch
+   //
+   //  The function, slave, density and format are captured when a command
+   //  starts.  The program can write MTTC (to look at another slave) and
+   //  MTCS1 while a command is still in progress: TOPS-20 polls every slave
+   //  when it services an attention.  The command in progress, and the
+   //  console that carries it out, must keep using the values it started
+   //  with.  Before this, a rewind could reach the console as a No-Op on
+   //  another slave and never complete.
+   //
+
+   logic [ 5: 1] cmdFUN;
+   logic [ 2: 0] cmdSS;
+   logic [ 2: 0] cmdDEN;
+   logic [ 3: 0] cmdFMT;
+
+   wire          opIDLE = (state == stateIDLE) | (state == stateINIT);
+   wire [ 5: 1]  opFUN  = opIDLE ? mtFUN : cmdFUN;
+   wire [ 2: 0]  opSS   = opIDLE ? mtSS  : cmdSS;
+   wire [ 2: 0]  opDEN  = opIDLE ? mtDEN : cmdDEN;
+   wire [ 3: 0]  opFMT  = opIDLE ? mtFMT : cmdFMT;
+
+   //
+   // Rewind in progress
+   //
+   //  On a real TM03 a rewind belongs to the slave: the formatter reports
+   //  DRY and ATA as soon as the rewind starts and can then run commands on
+   //  other slaves.  Here the console performs the rewind and the state
+   //  machine stays busy until it is done.  While it is busy:
+   //
+   //  - A command issued for another slave is held (mtPEND) and started
+   //    as soon as the rewind finishes.  TOPS-20 rewinds every drive in
+   //    turn and would otherwise lose all but the first.
+   //
+   //  - A drive clear clears the attention and status change bits but
+   //    does not abort the rewind.  TOPS-20 drive-clears the drives it
+   //    polls after every attention.
+   //
+
+   wire rewBUSY = !opIDLE & ((cmdFUN == `mtCS1_FUN_REWIND) |
+                             (cmdFUN == `mtCS1_FUN_UNLOAD) |
+                             (cmdFUN == `mtCS1_FUN_PRESET));
+
+   logic         mtPEND;
+   logic [ 5: 1] pendFUN;
+   logic [ 2: 0] pendSS;
+   logic [ 2: 0] pendDEN;
+   logic [ 3: 0] pendFMT;
+
+   always @(posedge clk)
+     begin
+        if (rst | mtINIT)
+          begin
+             cmdFUN  <= 0;
+             cmdSS   <= 0;
+             cmdDEN  <= 0;
+             cmdFMT  <= 0;
+             mtPEND  <= 0;
+             pendFUN <= 0;
+             pendSS  <= 0;
+             pendDEN <= 0;
+             pendFMT <= 0;
+          end
+        else if ((state == stateIDLE) & (mtFUNGO | mtPEND))
+          begin
+             cmdFUN <= mtPEND ? pendFUN : mtFUN;
+             cmdSS  <= mtPEND ? pendSS  : mtSS;
+             cmdDEN <= mtPEND ? pendDEN : mtDEN;
+             cmdFMT <= mtPEND ? pendFMT : mtFMT;
+             mtPEND <= 0;
+          end
+        else if (mtFUNGO & rewBUSY &
+                 (mtFUN != `mtCS1_FUN_NOP) & (mtFUN != `mtCS1_FUN_DRVCLR))
+          begin
+             mtPEND  <= 1;
+             pendFUN <= mtFUN;
+             pendSS  <= mtSS;
+             pendDEN <= mtDEN;
+             pendFMT <= mtFMT;
+          end
+     end
+
+   //
+   // PIP is reported only for the slave that is positioning.
+   //
+
+   logic mtPIPR;
+   assign mtPIP = mtPIPR & !opIDLE & (mtSS == cmdSS);
    //
    // Timing parameters
    //
@@ -242,13 +332,13 @@ module MTCTRL (
    //  or clears TM for each record a read passes, so TM is current here.
    //
 
-   wire mtRDFUN = ((mtFUN == `mtCS1_FUN_RDFWD   ) |
-                   (mtFUN == `mtCS1_FUN_RDREV   ) |
-                   (mtFUN == `mtCS1_FUN_WRCHKFWD) |
-                   (mtFUN == `mtCS1_FUN_WRCHKREV));
+   wire mtRDFUN = ((opFUN == `mtCS1_FUN_RDFWD   ) |
+                   (opFUN == `mtCS1_FUN_RDREV   ) |
+                   (opFUN == `mtCS1_FUN_WRCHKFWD) |
+                   (opFUN == `mtCS1_FUN_WRCHKREV));
 
    assign mtSETFCE = ((state == stateEXECCMD) & mtREADY &
-                      ((!mtFCZ & ((mtFUN == `mtCS1_FUN_SPCFWD) | (mtFUN == `mtCS1_FUN_SPCREV))) |
+                      ((!mtFCZ & ((opFUN == `mtCS1_FUN_SPCFWD) | (opFUN == `mtCS1_FUN_SPCREV))) |
                        (mtTM & mtRDFUN)));
 
    //
@@ -276,12 +366,13 @@ module MTCTRL (
              mtBOTA[7] <= 0;
           end
         else if (mtWRHI & mtWSTRB[1] & mtCSLDATAI[bCLRBOT])
-          mtBOTA[mtSS] <= 0;
+          mtBOTA[opSS] <= 0;
         else if (mtWRHI & mtWSTRB[1] & mtCSLDATAI[bSETBOT])
-          mtBOTA[mtSS] <= 1;
+          mtBOTA[opSS] <= 1;
      end
 
-   assign mtBOT  = mtBOTA[mtSS];
+   assign mtBOT  = mtBOTA[mtSS];                // Selected slave (MTDS)
+   wire   opBOT  = mtBOTA[opSS];                // Slave of the command
 
    //
    // mtDIR[EOT] - End of tape
@@ -308,12 +399,13 @@ module MTCTRL (
              mtEOTA[7] <= 0;
           end
         else if (mtWRHI & mtWSTRB[0] & mtCSLDATAI[bCLREOT])
-          mtEOTA[mtSS] <= 0;
+          mtEOTA[opSS] <= 0;
         else if (mtWRHI & mtWSTRB[0] & mtCSLDATAI[bSETEOT])
-          mtEOTA[mtSS] <= 1;
+          mtEOTA[opSS] <= 1;
      end
 
-   assign mtEOT = mtEOTA[mtSS];
+   assign mtEOT = mtEOTA[mtSS];                 // Selected slave (MTDS)
+   wire   opEOT = mtEOTA[opSS];                 // Slave of the command
 
    //
    // mtIDB - ID Burst
@@ -338,10 +430,10 @@ module MTCTRL (
              mtIDBA[6] <= 0;
              mtIDBA[7] <= 0;
           end
-        else if (((state == stateDECODE) & (mtFUN == `mtCS1_FUN_WRFWD ) & mtBOT) |
-                 ((state == stateDECODE) & (mtFUN == `mtCS1_FUN_RDFWD ) & mtBOT) |
-                 ((state == stateDECODE) & (mtFUN == `mtCS1_FUN_SPCFWD) & mtBOT))
-          mtIDBA[mtSS] <= mtPES;
+        else if (((state == stateDECODE) & (opFUN == `mtCS1_FUN_WRFWD ) & opBOT) |
+                 ((state == stateDECODE) & (opFUN == `mtCS1_FUN_RDFWD ) & opBOT) |
+                 ((state == stateDECODE) & (opFUN == `mtCS1_FUN_SPCFWD) & opBOT))
+          mtIDBA[opSS] <= mtPES;
      end
 
    assign mtIDB = mtIDBA[mtSS];
@@ -445,13 +537,13 @@ module MTCTRL (
 
    always @(posedge clk)
      begin
-        if (rst | mtINIT | mtDRVCLR)
+        if (rst | mtINIT | (mtDRVCLR & !rewBUSY))
           begin
              mtGO      <= 0;
              mtACCL    <= 1;
              mtACCLTIM <= 0;
              mtSLA     <= 0;
-             mtPIP     <= 0;
+             mtPIPR    <= 0;
              mtATA     <= 0;
              mtSSC     <= 0;
              mtDRY     <= 1;
@@ -486,24 +578,32 @@ module MTCTRL (
                   ;
                end
           end
+        else if (mtDRVCLR)
+          begin
+             mtATA <= 0;
+             mtSSC <= 0;
+             mtSLA <= 0;
+          end
         else
           begin
 
              //
              // Handle transitions of MOL for each transport
              //
+             //  A transport going on-line or off-line sets SSC and ATA so
+             //  that the program gets an attention interrupt.  TOPS-20
+             //  only re-examines its tape drives (and finishes MOUNTR's
+             //  rewinds) when an attention arrives.  SLA is set only when
+             //  the transport that changed is the selected one.  SIMH's
+             //  pdp10_tu.c does the same in tu_attach() and tu_detach().
+             //
 
-             if ((mtMOL[0] != lastMOL[0]) |
-                 (mtMOL[1] != lastMOL[1]) |
-                 (mtMOL[2] != lastMOL[2]) |
-                 (mtMOL[3] != lastMOL[3]) |
-                 (mtMOL[4] != lastMOL[4]) |
-                 (mtMOL[5] != lastMOL[5]) |
-                 (mtMOL[6] != lastMOL[6]) |
-                 (mtMOL[7] != lastMOL[7]))
+             if (mtMOL != lastMOL)
                begin
                   mtSSC <= 1;
-                  mtSLA <= 1;
+                  mtATA <= 1;
+                  if (mtMOL[mtSS] != lastMOL[mtSS])
+                    mtSLA <= 1;
                end
              lastMOL[0] <= mtMOL[0];
              lastMOL[1] <= mtMOL[1];
@@ -550,7 +650,7 @@ module MTCTRL (
                //
 
                stateIDLE:
-                 if (mtFUNGO)
+                 if (mtFUNGO | mtPEND)
                    state <= stateDLY;
 
                //
@@ -574,7 +674,7 @@ module MTCTRL (
                stateTSTERR:
                  if (!mtNEF & !mtFMTE)
                    begin
-                      case (mtFUN)
+                      case (opFUN)
 
                         //
                         // Commands that don't require motion
@@ -613,7 +713,7 @@ module MTCTRL (
                         `mtCS1_FUN_RDREV:
                           begin
                              mtGO <= 1;
-                             if (mtBOT)
+                             if (opBOT)
                                state <= stateDONE;
                              else if (mtSDWN & mtFWD)
                                state <= stateSDWN;
@@ -690,14 +790,21 @@ module MTCTRL (
                     //  See truth table for PROM.
                     //
 
-                    case (mtFUN)
+                    case (opFUN)
 
                       //
                       // Rewind-like commands
                       //
                       //  If this is a direction change, wait for SDWN
-                      //  if necessary. Rewind-like commands signal
-                      //  MTDS[DRY] immediately.
+                      //  if necessary.
+                      //
+                      //  Rewind-like commands signal MTDS[DRY] and ATA
+                      //  immediately, with PIP set until the rewind
+                      //  completes; completion raises ATA and SSC again.
+                      //  At BOT the command completes at once with SSC.
+                      //  DSTUA TST105, TST153 and TST154 check this.
+                      //  See "Rewind in progress" above for how commands
+                      //  and drive clears are handled meanwhile.
                       //
                       //  See TM03 Magnetic Tape Formatter User Guide
                       //  Section 2.3.3 for details on this function.
@@ -712,7 +819,7 @@ module MTCTRL (
                            // Drive is at BOT
                            //
 
-                           if (mtBOT)
+                           if (opBOT)
                              begin
                                 mtDRY <= 1;
                                 mtATA <= 1;
@@ -728,7 +835,7 @@ module MTCTRL (
                              begin
                                 mtDRY     <= 1;
                                 mtATA     <= 1;
-                                mtPIP     <= 1;
+                                mtPIPR    <= 1;
                                 mtACCLTIM <= mtACCLVAL;
                                 state     <= stateACCL;
                              end
@@ -742,7 +849,7 @@ module MTCTRL (
                       `mtCS1_FUN_SPCREV:
                         begin
                            mtDRY     <= 0;
-                           mtPIP     <= 1;
+                           mtPIPR    <= 1;
                            mtACCLTIM <= mtACCLVAL;
                            state     <= stateACCL;
                         end
@@ -757,12 +864,12 @@ module MTCTRL (
                         begin
                            mtDRY     <= 0;
                            state     <= stateACCL;
-                           case (mtFUN)
+                           case (opFUN)
                              `mtCS1_FUN_WRFWD:
-                               mtACCLTIM <= mtBOT ? mtACCLWRB : mtACCLVAL;
+                               mtACCLTIM <= opBOT ? mtACCLWRB : mtACCLVAL;
                              `mtCS1_FUN_RDFWD,
                              `mtCS1_FUN_WRCHKFWD:
-                               mtACCLTIM <= mtBOT ? mtACCLRDB : mtACCLRD;
+                               mtACCLTIM <= opBOT ? mtACCLRDB : mtACCLRD;
                              `mtCS1_FUN_RDREV,
                              `mtCS1_FUN_WRCHKREV:
                                mtACCLTIM <= mtACCLRD;
@@ -783,7 +890,7 @@ module MTCTRL (
                  if (mtACCLTIM == 0)
                    begin
                       mtACCL <= 0;
-                      case (mtFUN)
+                      case (opFUN)
                         `mtCS1_FUN_WRCHKFWD,
                         `mtCS1_FUN_WRCHKREV:
                           begin
@@ -816,7 +923,7 @@ module MTCTRL (
                  begin
                     mtNPRO  <= 1;
                     mtMDF   <= 0;
-                    mtFWD   <= (mtFUN == `mtCS1_FUN_WRCHKFWD);
+                    mtFWD   <= (opFUN == `mtCS1_FUN_WRCHKFWD);
                     mtRDCNT <= mtRDCNT + 1'b1;
                     state   <= stateWRCHK0;
                  end
@@ -856,8 +963,8 @@ module MTCTRL (
                  if (mtACKI)
                    begin
                       mtREQO  <= 0;
-                      mtDECBA <= (mtFUN == `mtCS1_FUN_WRCHKREV);
-                      mtINCBA <= (mtFUN == `mtCS1_FUN_WRCHKFWD);
+                      mtDECBA <= (opFUN == `mtCS1_FUN_WRCHKREV);
+                      mtINCBA <= (opFUN == `mtCS1_FUN_WRCHKFWD);
                       mtINCWC <= 1;
                       state   <= stateWRCHK0;
                    end
@@ -915,7 +1022,7 @@ module MTCTRL (
                          // The NPR after the last word only tells the software
                          // that the transfer is done.  It is not written to tape.
                          if (!mtWCZ & !mtFCZ)
-                           mtMDF <= mtMDF ^ parity(mtDATAI, mtFMT, mtEVPAR);
+                           mtMDF <= mtMDF ^ parity(mtDATAI, opFMT, mtEVPAR);
                          state  <= stateWRITE2;
                       end
                  end
@@ -948,7 +1055,7 @@ module MTCTRL (
                  begin
                     mtNPRO  <= 1;
                     mtMDF   <= 0;
-                    mtFWD   <= (mtFUN == `mtCS1_FUN_RDFWD);
+                    mtFWD   <= (opFUN == `mtCS1_FUN_RDFWD);
                     mtRDCNT <= mtRDCNT + 1'b1;
                     state   <= stateREAD0;
                  end
@@ -989,8 +1096,8 @@ module MTCTRL (
                  if (mtACKI)
                    begin
                       mtREQO  <= 0;
-                      mtDECBA <= (mtFUN == `mtCS1_FUN_RDREV);
-                      mtINCBA <= (mtFUN == `mtCS1_FUN_RDFWD);
+                      mtDECBA <= (opFUN == `mtCS1_FUN_RDREV);
+                      mtINCBA <= (opFUN == `mtCS1_FUN_RDFWD);
                       mtINCWC <= 1;
                       state   <= stateREAD0;
                    end
@@ -1021,7 +1128,7 @@ module MTCTRL (
                stateEXECCMD:
                  if (mtREADY)
                    begin
-                      case (mtFUN)
+                      case (opFUN)
                         `mtCS1_FUN_UNLOAD,
                         `mtCS1_FUN_REWIND,
                         `mtCS1_FUN_PRESET:
@@ -1056,14 +1163,14 @@ module MTCTRL (
 
                stateDONE:
                  begin
-                    if (mtEOT & ((mtFUN == `mtCS1_FUN_WRFWD   ) |
-                                 (mtFUN == `mtCS1_FUN_RDFWD   ) |
-                                 (mtFUN == `mtCS1_FUN_RDREV   ) |
-                                 (mtFUN == `mtCS1_FUN_WRCHKFWD) |
-                                 (mtFUN == `mtCS1_FUN_WRCHKREV)))
+                    if (opEOT & ((opFUN == `mtCS1_FUN_WRFWD   ) |
+                                 (opFUN == `mtCS1_FUN_RDFWD   ) |
+                                 (opFUN == `mtCS1_FUN_RDREV   ) |
+                                 (opFUN == `mtCS1_FUN_WRCHKFWD) |
+                                 (opFUN == `mtCS1_FUN_WRCHKREV)))
                       mtATA <= 1;
                     mtGO      <= 0;
-                    mtPIP     <= 0;
+                    mtPIPR    <= 0;
                     mtDRY     <= 1;
                     mtREQO    <= 0;
                     mtNPRO    <= 0;
@@ -1094,12 +1201,12 @@ module MTCTRL (
                     1'b0,       // 61 (INIT/Deprecated)
                     mtREADY,    // 60 READY
                     mtINCFC,    // 59 INCFC
-                    mtSS[2:0],  // 58-56
+                    opSS[2:0],  // 58-56
                     // Byte 2
-                    mtDEN[2:0], // 55-53
-                    mtFUN[5:1], // 52-48
+                    opDEN[2:0], // 55-53
+                    opFUN[5:1], // 52-48
                     // Byte 1
-                    mtFMT[3:0], // 47-44
+                    opFMT[3:0], // 47-44
                     mtWCZ,      // 43 WCZ
                     mtFCZ,      // 42 FCZ
                     1'b0,       // 41 SETBOT
