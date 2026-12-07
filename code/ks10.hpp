@@ -338,7 +338,7 @@ class ks10_t {
         enum mtdir_bits_t : uint64_t {
             mtDIR_READ   = 0x8000000000000000ULL,       //!< MT function is a read operation
             mtDIR_STB    = 0x4000000000000000ULL,       //!< MT data strobe
-            mtDIR_INIT   = 0x2000000000000000ULL,       //!< MT initialize
+            mtDIR_REWDONE= 0x2000000000000000ULL,       //!< MT slave mtDIR[SS] reached BOT (write only)
             mtDIR_READY  = 0x1000000000000000ULL,       //!< MT data is ready
             mtDIR_INCFC  = 0x0800000000000000ULL,       //!< MT increment frame count
             mtDIR_SS     = 0x0700000000000000ULL,       //!< MT slave select
@@ -397,6 +397,7 @@ class ks10_t {
         static uint64_t getRPDEBUG(void);
         static uint64_t readMTDIR(void);
         static void writeMTDIR(uint64_t data);
+        static void writeMTDIRHI(uint64_t data);
         static bool run(void);
         static void run(bool);
         static bool halt(void);
@@ -1202,6 +1203,29 @@ inline uint64_t ks10_t::readMTDIR(void) {
 inline void ks10_t::writeMTDIR(uint64_t data) {
     LOCK();
     *regMTDIR = data;
+    UNLOCK();
+}
+
+//!
+//! \brief
+//!    This function writes only the high 32 bits of the MT Data Interface
+//!    Register (bits 63-32).
+//!
+//! \details
+//!    Used for mtDIR[REWDONE], which a tape thread can write while the
+//!    formatter is busy with a transfer on another slave.  Writing only the
+//!    high word leaves the data bits of that transfer alone.
+//!
+//! \param data -
+//!    data is the 64-bit value; only bits 63-32 are written
+//!
+//! \note
+//!    This function is thread safe.
+//!
+
+inline void ks10_t::writeMTDIRHI(uint64_t data) {
+    LOCK();
+    reinterpret_cast<volatile uint32_t *>(regMTDIR)[1] = (uint32_t)(data >> 32);
     UNLOCK();
 }
 
