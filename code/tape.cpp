@@ -1674,30 +1674,31 @@ void tape_t::processCommand(void) {
                 // The number of bytes per tape is a function of tape length and
                 // density
                 //
+                // BOT and EOT are written after every command, not only when
+                // they change.  The FPGA keeps them per slave and they can be
+                // left over from another tape: after "mt unload" the slave is
+                // at BOT, and a tape mounted next starts with statBOT false.
+                // Writing only on a change then never cleared BOT, so the
+                // FPGA reported BOT for the whole tape and completed rewinds
+                // at once without moving the file.
+                //
 
                 long fpos  = ftell(fp);
                 int  bpt   = bytes_per_tape(density);
+                bool isBOT = (fpos == 0);
                 bool isEOT = (fpos > bpt) || physEOT;
 
-                if ((fpos == 0) && (!statBOT)) {
-                    statBOT = true;
-                    DEBUG_BOTEOT("TAPE: Unit %d: BOT is true.\n", unit);
-                    ks10_t::writeMTDIR(ks10_t::mtDIR_SETBOT);
-                } else if ((fpos != 0) && (statBOT)) {
-                    statBOT = false;
-                    DEBUG_BOTEOT("TAPE: Unit %d: BOT is false.\n", unit);
-                    ks10_t::writeMTDIR(ks10_t::mtDIR_CLRBOT);
+                if (isBOT != statBOT) {
+                    DEBUG_BOTEOT("TAPE: Unit %d: BOT is %s.\n", unit, isBOT ? "true" : "false");
                 }
+                statBOT = isBOT;
+                ks10_t::writeMTDIR(isBOT ? ks10_t::mtDIR_SETBOT : ks10_t::mtDIR_CLRBOT);
 
-                if (isEOT && !statEOT) {
-                    statEOT = true;
-                    DEBUG_BOTEOT("TAPE: Unit %d: EOT is true.\n", unit);
-                    ks10_t::writeMTDIR(ks10_t::mtDIR_SETEOT);
-                } else if (!isEOT && statEOT) {
-                    statEOT = false;
-                    DEBUG_BOTEOT("TAPE: Unit %d: EOT is false.\n", unit);
-                    ks10_t::writeMTDIR(ks10_t::mtDIR_CLREOT);
+                if (isEOT != statEOT) {
+                    DEBUG_BOTEOT("TAPE: Unit %d: EOT is %s.\n", unit, isEOT ? "true" : "false");
                 }
+                statEOT = isEOT;
+                ks10_t::writeMTDIR(isEOT ? ks10_t::mtDIR_SETEOT : ks10_t::mtDIR_CLREOT);
 
                 DEBUG_POS("TAPE: Unit %d: fpos = %ld (0x%08lx) \n", unit, fpos, fpos);
 
