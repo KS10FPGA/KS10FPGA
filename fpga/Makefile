@@ -124,7 +124,7 @@ ASM10           := $(TOOL_DIR)/asm10/asm10
 MERGE18         := $(TOOL_DIR)/merge/merge18.awk
 MERGE36         := $(TOOL_DIR)/merge/merge36.awk
 SAV2VERILOG     := $(TOOL_DIR)/sav2verilog/sav2verilog
-#T10BACKUP       := $(TOOL_DIR)/tapeutils/t10backup
+T10BACKUP       := $(TOOL_DIR)/tapeutils/t10backup
 
 #
 # Tapes
