@@ -37,7 +37,7 @@
 
 class hist_t {
     private:
-        char buffer[128];
+        unsigned char buffer[1024];
         unsigned int head;
         unsigned int tail;
         unsigned int index;
@@ -54,7 +54,7 @@ class hist_t {
         };
         hist_t(void);
         void dump(void);
-        void save(const char* line, unsigned char len);
+        void save(const char* line, unsigned int len);
         int  recall(char* line, dir_t dir);
 };
 

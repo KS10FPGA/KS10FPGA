@@ -42,30 +42,30 @@
 
 class cursor_t {
     private:
-        unsigned char curpos;
-        unsigned char cursav;
+        unsigned int curpos;
+        unsigned int cursav;
         const unsigned int ps;
     public:
         cursor_t(unsigned int promptSize) : ps(promptSize) {
             curpos = 0;
         };
-        unsigned char pos(void) {
+        unsigned int pos(void) {
             return curpos;
         }
-        void fwd(unsigned char offset = 1) {
+        void fwd(unsigned int offset = 1) {
             if (offset != 0) {
                 curpos += offset;
                 printf("\033[%dC", offset);
             }
         }
-        void back(unsigned char offset = 1) {
+        void back(unsigned int offset = 1) {
             if (offset != 0) {
                 curpos -= offset;
                 printf("\033[%dD", offset);
             }
         }
-        void move(unsigned char pos) {
-            back(99);
+        void move(unsigned int pos) {
+            printf("\r");              // Column 0 (was back(99))
             fwd(ps + pos);
             curpos = pos;
         }

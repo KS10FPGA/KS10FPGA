@@ -163,7 +163,7 @@ void hist_t::findfree(unsigned int size) {
 //!    size of the command line
 //!
 
-void hist_t::save(const char* cmdline, unsigned char size) {
+void hist_t::save(const char* cmdline, unsigned int size) {
 
     //
     // Check size.  Don't store zero length command.
@@ -193,7 +193,7 @@ void hist_t::save(const char* cmdline, unsigned char size) {
 
     buffer[tail] = size;
     tail = wrap(tail + 1);
-    for (int i = 0; i < size; i++) {
+    for (unsigned int i = 0; i < size; i++) {
         buffer[tail] = cmdline[i];
         tail = wrap(tail + 1);
     }

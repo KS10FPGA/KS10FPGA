@@ -81,7 +81,7 @@ cmdline_t::cmdline_t(command_t &command, unsigned int promptSize) : cursor(promp
 void cmdline_t::update(void) {
     cursor.save();
     cursor.eraseeol();
-    for (unsigned char i = cursor.pos(); i < cmdlen; i++) {
+    for (unsigned int i = cursor.pos(); i < cmdlen; i++) {
         cursor.putchar(cmdline[i]);
     }
     cursor.restore();

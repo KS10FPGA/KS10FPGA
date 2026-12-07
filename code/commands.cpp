@@ -595,7 +595,7 @@ bool command_t::cmdBA(int argc, char *argv[]) {
 #endif
         default: {
             char *p = (char *)argv[1];
-            char *end = &p[80];
+            char *end = &p[250];
             for (int i = 1; i < argc-1; i++) {
                 while (p < end) {
                     if (*p == 0) {
@@ -6407,7 +6407,7 @@ bool command_t::execute(char * buf) {
     do {
 
         int argc = 0;
-        static const int maxarg = 16;
+        static const int maxarg = 32;
         static char *argv[maxarg];
 
         //
