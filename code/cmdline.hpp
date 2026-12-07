@@ -63,7 +63,7 @@ class cmdline_t {
             statePGUP,
             statePGDN,
         } state;
-        char cmdline[80];
+        char cmdline[251];              // 250 characters + NUL
         unsigned int cmdlen;
         command_t &command;
     public:
