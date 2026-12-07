@@ -75,7 +75,7 @@ module MTCTRL (
       input  wire          mtFUNGO,             // GO bit
       input  wire  [ 2: 0] mtSS,                // Slave Select
       output logic         mtGO,                // GO
-      output wire          mtPIP,               // Positioning in progress
+      output wire          mtPIP,               // Positioning in progress (selected slave)
       output logic         mtACCL,              // Tape drive acceleration
       output logic         mtATA,               // Attention
       output logic         mtDRY,               // Tape drive is ready
@@ -185,20 +185,29 @@ module MTCTRL (
    wire [ 3: 0]  opFMT  = opIDLE ? mtFMT : cmdFMT;
 
    //
-   // Rewind in progress
+   // Rewind, unload and read-in preset
    //
    //  On a real TM03 a rewind belongs to the slave: the formatter reports
-   //  DRY and ATA as soon as the rewind starts and can then run commands on
-   //  other slaves.  Here the console performs the rewind and the state
-   //  machine stays busy until it is done.  While it is busy:
+   //  DRY and ATA as soon as the rewind starts and is then free to run
+   //  commands on other slaves.  The slave shows PIP until it reaches BOT,
+   //  when the formatter raises ATA and SSC again.
+   //
+   //  Here the console performs the rewind.  The state machine hands the
+   //  command to the console, which acknowledges it (READY) at once and
+   //  rewinds in that slave's own thread.  The formatter then returns to
+   //  idle.  When the slave reaches BOT the console writes mtDIR[REWDONE]
+   //  with the slave number in mtDIR[SS]; that clears the slave's PIP,
+   //  sets its BOT, clears its EOT and raises ATA and SSC.
+   //
+   //  The hand-off is short, but while it is in progress (rewBUSY):
    //
    //  - A command issued for another slave is held (mtPEND) and started
-   //    as soon as the rewind finishes.  TOPS-20 rewinds every drive in
-   //    turn and would otherwise lose all but the first.
+   //    as soon as the formatter is idle.
    //
-   //  - A drive clear clears the attention and status change bits but
-   //    does not abort the rewind.  TOPS-20 drive-clears the drives it
-   //    polls after every attention.
+   //  - A drive clear or controller clear clears the attention and status
+   //    change bits but does not abort the hand-off, so the rewind is
+   //    never lost.  TOPS-20 drive-clears the drives it polls after every
+   //    attention.
    //
 
    wire rewBUSY = !opIDLE & ((cmdFUN == `mtCS1_FUN_REWIND) |
@@ -213,7 +222,7 @@ module MTCTRL (
 
    always @(posedge clk)
      begin
-        if (rst | mtINIT)
+        if (rst | (mtINIT & !rewBUSY))
           begin
              cmdFUN  <= 0;
              cmdSS   <= 0;
@@ -233,6 +242,8 @@ module MTCTRL (
              cmdFMT <= mtPEND ? pendFMT : mtFMT;
              mtPEND <= 0;
           end
+        else if (mtINIT)
+          mtPEND <= 0;
         else if (mtFUNGO & rewBUSY &
                  (mtFUN != `mtCS1_FUN_NOP) & (mtFUN != `mtCS1_FUN_DRVCLR))
           begin
@@ -245,11 +256,45 @@ module MTCTRL (
      end
 
    //
-   // PIP is reported only for the slave that is positioning.
+   // mtDIR[REWDONE] - the console reports that slave mtDIR[SS] reached BOT
+   //
+   //  Only the high word is written.  Bit 61 was mtDIR[INIT], which is no
+   //  longer used.
    //
 
-   logic mtPIPR;
-   assign mtPIP = mtPIPR & !opIDLE & (mtSS == cmdSS);
+   localparam int bREWDONE = 61-32;
+
+   wire       rewDONE = mtWRHI & mtWSTRB[3] & mtCSLDATAI[bREWDONE];
+   wire [2:0] rewSS   = mtCSLDATAI[58-32:56-32];
+
+   //
+   // Positioning in progress, per slave
+   //
+   //  Set while the rewind is handed to the console, cleared when the
+   //  console reports BOT.  A slave going on-line or off-line also clears
+   //  it so that it can never be left set.  Space forward and space
+   //  reverse keep the formatter busy and use mtPIPR, which is only
+   //  reported for the slave being spaced.  MTDS[PIP] shows the selected
+   //  slave.
+   //
+
+   logic       mtPIPR;
+   logic [7:0] mtPIPA;
+   logic [7:0] lastMOL;                 // Last MOL
+
+   always @(posedge clk)
+     begin
+        if (rst)
+          mtPIPA <= 0;
+        else
+          for (int i = 0; i < 8; i++)
+            if ((state == stateACCL) & rewBUSY & (cmdSS == i))
+              mtPIPA[i] <= 1;
+            else if ((rewDONE & (rewSS == i)) | (mtMOL[i] != lastMOL[i]))
+              mtPIPA[i] <= 0;
+     end
+
+   assign mtPIP = mtPIPA[mtSS] | (mtPIPR & !opIDLE & (mtSS == cmdSS));
    //
    // Timing parameters
    //
@@ -369,6 +414,8 @@ module MTCTRL (
           mtBOTA[opSS] <= 0;
         else if (mtWRHI & mtWSTRB[1] & mtCSLDATAI[bSETBOT])
           mtBOTA[opSS] <= 1;
+        else if (rewDONE)
+          mtBOTA[rewSS] <= 1;
      end
 
    assign mtBOT  = mtBOTA[mtSS];                // Selected slave (MTDS)
@@ -402,6 +449,8 @@ module MTCTRL (
           mtEOTA[opSS] <= 0;
         else if (mtWRHI & mtWSTRB[0] & mtCSLDATAI[bSETEOT])
           mtEOTA[opSS] <= 1;
+        else if (rewDONE)
+          mtEOTA[rewSS] <= 0;
      end
 
    assign mtEOT = mtEOTA[mtSS];                 // Selected slave (MTDS)
@@ -509,7 +558,7 @@ module MTCTRL (
           mtDATAO <= 0;
         else
           begin
-             if (mtWRHI & mtWSTRB[0])
+             if (mtWRHI & mtWSTRB[0] & !rewDONE)
                mtDATAO[ 0: 3] <= mtCSLDATAI[3 : 0];
              if (mtWRLO & mtWSTRB[3])
                mtDATAO[ 4:11] <= mtCSLDATAI[31:24];
@@ -533,11 +582,10 @@ module MTCTRL (
    logic [15: 0] mtWRCNT;               // Write counter
    logic [31: 0] mtACCLTIM;             // Delay timer
    logic [31: 0] mtSDWNTIM;             // Settle-down timer
-   logic [ 7: 0] lastMOL;               // Last MOL
 
    always @(posedge clk)
      begin
-        if (rst | mtINIT | (mtDRVCLR & !rewBUSY))
+        if (rst | ((mtINIT | mtDRVCLR) & !rewBUSY))
           begin
              mtGO      <= 0;
              mtACCL    <= 1;
@@ -578,7 +626,7 @@ module MTCTRL (
                   ;
                end
           end
-        else if (mtDRVCLR)
+        else if (mtINIT | mtDRVCLR)
           begin
              mtATA <= 0;
              mtSSC <= 0;
@@ -629,6 +677,16 @@ module MTCTRL (
 
              if (mtCLRATA)
                mtATA <= 0;
+
+             //
+             // A slave reached BOT after a rewind, unload or preset
+             //
+
+             if (rewDONE)
+               begin
+                  mtATA <= 1;
+                  mtSSC <= 1;
+               end
 
              //
              // Handle state machine
@@ -835,7 +893,6 @@ module MTCTRL (
                              begin
                                 mtDRY     <= 1;
                                 mtATA     <= 1;
-                                mtPIPR    <= 1;
                                 mtACCLTIM <= mtACCLVAL;
                                 state     <= stateACCL;
                              end
@@ -1035,7 +1092,7 @@ module MTCTRL (
 
                stateWRITE2:
                  begin
-                    if (mtWRHI & mtWSTRB[3] & !mtCSLDATAI[bSTB])
+                    if (mtWRHI & mtWSTRB[3] & !mtCSLDATAI[bSTB] & !rewDONE)
                       begin
                          mtSTB   <= 0;
                          mtDIRD  <= 0;
@@ -1133,9 +1190,7 @@ module MTCTRL (
                         `mtCS1_FUN_REWIND,
                         `mtCS1_FUN_PRESET:
                           begin
-                             mtFWD <= 0;
-                             mtATA <= 1;
-                             mtSSC <= 1;
+                             mtFWD <= 0;        // ATA and SSC come with REWDONE
                           end
                         `mtCS1_FUN_WRTM,
                         `mtCS1_FUN_ERASE,
@@ -1198,7 +1253,7 @@ module MTCTRL (
    assign mtDIRO = {// Byte 3
                     mtNPRO,     // 63 (READ/Deprecated)
                     mtSTB,      // 62 STB
-                    1'b0,       // 61 (INIT/Deprecated)
+                    1'b0,       // 61 REWDONE (write only)
                     mtREADY,    // 60 READY
                     mtINCFC,    // 59 INCFC
                     opSS[2:0],  // 58-56

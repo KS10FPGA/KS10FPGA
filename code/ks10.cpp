@@ -1111,7 +1111,7 @@ void ks10_t::printMTDEBUG(void) {
            mtDIR,
            mtDIR & mtDIR_READ  ? "READ "  : "",
            mtDIR & mtDIR_STB   ? "STB "   : "",
-           mtDIR & mtDIR_INIT  ? "INIT "  : "",
+           mtDIR & mtDIR_REWDONE ? "REWDONE " : "",
            mtDIR & mtDIR_READY ? "READY "  : "",
            mtDIR & mtDIR_INCFC ? "INCFC " : "",
            mtDIR & mtDIR_FCZ   ? "FCZ "   : "",

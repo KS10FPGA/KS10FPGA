@@ -1596,18 +1596,45 @@ void tape_t::processCommand(void) {
 
                 physEOT = false;
 
+                //
+                // Rewind, unload and read-in preset
+                //
+                //  A real TM03 reports DRY as soon as a rewind starts and
+                //  can run commands on other slaves while this one
+                //  rewinds.  Acknowledge the command first so that the
+                //  formatter is free, rewind in this thread, then tell the
+                //  FPGA that this slave reached BOT (mtDIR[REWDONE]).  The
+                //  FPGA then clears this slave's PIP, sets its BOT, clears
+                //  its EOT and raises ATA and SSC.
+                //
+                //  The BOT and EOT updates below are not used: they go to
+                //  the slave of the formatter's current command, which may
+                //  be another slave by then.
+                //
+
+                if ((function == 001) || (function == 003) || (function == 010)) {
+                    ks10_t::writeMTDIR(ks10_t::mtDIR_READY);
+                    switch (function) {
+                        case 001:
+                            unload(mtDIR);
+                            break;
+                        case 003:
+                            rewind(mtDIR);
+                            break;
+                        case 010:
+                            preset(mtDIR);
+                            break;
+                    }
+                    statBOT = true;
+                    statEOT = false;
+                    DEBUG_BOTEOT("TAPE: Unit %d: BOT is true.\n", unit);
+                    ks10_t::writeMTDIRHI(ks10_t::mtDIR_REWDONE | ((uint64_t)(unit & 7) << 56));
+                    return;
+                }
+
                 switch (function) {
                     case 000:
                         DEBUG_TOP("TAPE: NOP\n");
-                        break;
-                    case 001:
-                        unload(mtDIR);
-                        break;
-                    case 003:
-                        rewind(mtDIR);
-                        break;
-                    case 010:
-                        preset(mtDIR);
                         break;
                     case 012:
                         erase(mtDIR);
