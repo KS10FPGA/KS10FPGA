@@ -87,7 +87,6 @@ module UART_RX (
                    statePARITY = 10,    // Parity bit
                    stateSTOP1  = 11,    // Stop bit 1
                    stateSTOP2  = 12,    // Stop bit 2
-                   stateWAIT   = 13,    // Finish stop bit
                    stateDONE   = 14;    // Generate interrupt
 
    //
@@ -401,10 +400,7 @@ module UART_RX (
                           state <= stateSTOP2;
                        end
                      else
-                       begin
-                          brdiv <= 7;
-                          state <= stateWAIT;
-                       end
+                       state <= stateDONE;
                   end
                 else
                   brdiv <= brdiv - 1'b1;
@@ -420,26 +416,22 @@ module UART_RX (
                   begin
                      if (!din)
                        frme <= 1;
-                     brdiv <= 7;
-                     state <= stateWAIT;
+                     state <= stateDONE;
                   end
                 else
                   brdiv <= brdiv - 1'b1;
 
             //
-            // Delay to end of last stop bit
-            //  This is half of a bit period
-            //
-
-            stateWAIT:
-              if (clken)
-                if (brdiv == 0)
-                  state <= stateDONE;
-                else
-                  brdiv <= brdiv - 1'b1;
-
-            //
             // Generate Interrupt
+            //
+            //  The character is complete once the (last) stop bit has
+            //  been sampled in the middle of the bit.  The receiver does
+            //  not wait for the end of the stop bit: the next start bit
+            //  can begin right there, and the start bit is only found up
+            //  to 1/16 of a bit late.  Waiting to the end of the stop bit
+            //  missed the start edge of back-to-back characters, and each
+            //  following character was then sampled a little later until
+            //  the data was garbled (a paste into a DZ line).
             //
 
             stateDONE:
