@@ -41,8 +41,10 @@ which is not committed.
 - `./testsuite.sh [DIAG ...]` runs the batch regression; results in `testsuite/`.
 - `SIM_DEFS=...` enables monitors (`SIM_RHMON`, `SIM_MEMMON`, `SIM_NXDMON`, ...);
   see the comments in `fpga/Makefile`.
-- If a diagnostic's `.dat` rule fails (T10BACKUP not built), use
-  `make -o tmp/<diag>.dat ...` with the existing file.
+- Diagnostic `.dat` files (`tmp/<diag>.dat`) are extracted from the diagnostic
+  tape with `tools/tapeutils/t10backup` and `tools/sav2verilog/sav2verilog`.
+  `fpga/Makefile` doesn't build them: run `make` in each tool directory first.
+  Without them, use `make -o tmp/<diag>.dat ...` with an existing file.
 - Run only ONE Questa simulation at a time. A Quartus build may run alongside it.
 - Debug in simulation (with `$fwrite` traces) or with console register dumps.
   Don't use SignalTap.
