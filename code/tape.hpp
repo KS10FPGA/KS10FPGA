@@ -327,6 +327,22 @@ class tape_t {
         void processCommand(void);
         void processThread(void);
         tape_t(unsigned int unit, FILE *fp, unsigned int length, std::atomic<bool> &attached, off_t fsize, uint32_t &debug);
+
+        //!
+        //! \brief
+        //!    Wait for the tape thread to exit.
+        //!
+        //! \details
+        //!    Negate 'attached' first.  The thread finishes the command it is
+        //!    processing (a rewind can take about a minute), closes the tape
+        //!    file and exits.
+        //!
+
+        void join(void) {
+            if (thread.joinable()) {
+                thread.join();
+            }
+        }
 };
 
 #endif

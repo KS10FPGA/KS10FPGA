@@ -101,7 +101,7 @@ struct mt_cfg_t {
        FILE * fp;                               //   Pointer to Tape File
        uint16_t param;                          //   Tape parameters (sets MTTC) (include slave and density)
        int length;                              //   Tape length in feet
-       char filename[32];                       //   Filename
+       char filename[251];                      //   Filename (as long as a command line)
        std::atomic<bool> attached;              //   Tape is mounted on Tape Drive (reference)
        tape_t *tape;                            //   Pointer to Tape object
     } drive[8];                                 // ...
@@ -158,6 +158,7 @@ void command_t::initialize(void) {
         mt_cfg.drive[i].length      = 2400;             // 2400 foot tape
         mt_cfg.drive[i].filename[0] = 0;                // Filename
         mt_cfg.drive[i].attached    = false;            // Not mounted
+        mt_cfg.drive[i].tape        = NULL;             // No tape thread
     }
     ks10_t::writeMTCCR(0x00000000);
 
@@ -3306,7 +3307,9 @@ static bool cmdMT_MOUNT(int argc, char *argv[]) {
         "                       should take but is otherwise irrelevant. Valid tape\n"
         "                       lengths are 300 feet to 3600 feet.\n"
         "   [--online={t|f}]    Set the Media Online(MOL) status for the selected Tape\n"
-        "                       Drive (slave). The default is offline.\n"
+        "                       Drive (slave). The default is offline, but attaching\n"
+        "                       a tape to a present drive sets it online unless\n"
+        "                       \"--online=f\" is also given.\n"
         "                       This setting is reflected in the Media On-line bit in\n"
         "                       the Magtape Drive Status Register (MTDS[MOL]) for the\n"
         "                       selected Tape Drive.\n"
@@ -3378,7 +3381,7 @@ static bool cmdMT_MOUNT(int argc, char *argv[]) {
                "        +------+-------+-------+-------+-------+-----------+----------------+------+-------------------------------+\n");
 
         for (int i = 0; i < 8; i++) {
-            printf("        |   %d  |   %c   |   %c   |   %c   |   %c   |%-11s|%-16s| %4d |%-31s|\n",
+            printf("        |   %d  |   %c   |   %c   |   %c   |   %c   |%-11s|%-16s| %4d |%-31.31s|\n",
                    i,
                    mt_t::present(mtccr, i)   ? 'X' : ' ',
                    mt_t::online(mtccr, i)    ? 'X' : ' ',
@@ -3401,6 +3404,8 @@ static bool cmdMT_MOUNT(int argc, char *argv[]) {
     uint32_t tcu = 0;
     uint32_t unit = 0;
     bool unitFound = false;
+    unsigned int attachedNow = 0;               // Units given a tape by this command
+    unsigned int onlineGiven = 0;               // Units given --online by this command
     opterr = 0;
 
     for (;;) {
@@ -3453,6 +3458,7 @@ static bool cmdMT_MOUNT(int argc, char *argv[]) {
                         printf("mt mount: drive %d must be present before setting it online: \'--%s=%s\'\n", unit, options[index].name, optarg);
                         return true;
                     }
+                    onlineGiven |= 1u << unit;
                     if ((optarg[0] == 'f') || (optarg[0] == 'F')|| (optarg[0] == '0')) {
                         mtccr = mt_t::online(mtccr, unit, false);
                     } else if ((optarg[0] == 't') || (optarg[0] == 'T') || (optarg[0] == '1')) {
@@ -3517,8 +3523,9 @@ static bool cmdMT_MOUNT(int argc, char *argv[]) {
                     printf("KS10: Attached file \"%s\" to slave %d. (%ld bytes)\n", optarg, unit, sb.st_size);
 
                     mt_cfg.drive[unit].attached = true;
-                    strncpy(mt_cfg.drive[unit].filename, optarg, sizeof(mt_cfg.drive[unit].filename));
-                    mt_cfg.drive[unit].filename[31] = 0;
+                    attachedNow |= 1u << unit;
+                    strncpy(mt_cfg.drive[unit].filename, optarg, sizeof(mt_cfg.drive[unit].filename) - 1);
+                    mt_cfg.drive[unit].filename[sizeof(mt_cfg.drive[unit].filename) - 1] = 0;
                     mt_cfg.drive[unit].tape = new tape_t(unit, mt_cfg.drive[unit].fp, mt_cfg.drive[unit].length, mt_cfg.drive[unit].attached, sb.st_size, mt_cfg.debugMask);
                     break;
                 case 14:
@@ -3580,6 +3587,19 @@ static bool cmdMT_MOUNT(int argc, char *argv[]) {
                     }
                     break;
             }
+        }
+    }
+
+    //
+    // Attaching a tape puts a present drive on-line, like loading a reel and
+    // pressing ONLINE, unless this command also gave --online.  "mt unload"
+    // takes the drive off-line, and the operating system notices the new
+    // tape when the drive comes back on-line.
+    //
+
+    for (unsigned int i = 0; i < 8; i++) {
+        if ((attachedNow & ~onlineGiven & (1u << i)) && mt_t::present(mtccr, i)) {
+            mtccr = mt_t::online(mtccr, i, true);
         }
     }
 
@@ -4147,6 +4167,21 @@ bool cmdMT_REWIND(int argc, char *argv[]) {
         }
     }
 
+    //
+    // The console rewinds the tape by issuing a Rewind command through the
+    // RH11, which includes a controller clear.  While the KS10 is running,
+    // the operating system owns the RH11: changing its registers under the
+    // operating system causes BUGCHKs (TOPS-20 PH1PIE, "RH11 lost interrupt
+    // enable").
+    //
+
+    if (ks10_t::run()) {
+        printf("mt rewind: the KS10 is running and the operating system owns the tape\n"
+               "           controller. Rewind the tape from the operating system, or\n"
+               "           halt the KS10 first.\n");
+        return true;
+    }
+
     mt.cmdRewind(tcu, mt_cfg.drive[unit].param);
 
     return true;
@@ -4545,7 +4580,10 @@ bool cmdMT_UNLOAD(int argc, char *argv[]) {
         "\n"
         "The \"mt unload\" command unloads (unmounts) the magtape media, stops the tape\n"
         "thread that services that tape device, and closes the tape file associated with\n"
-        "the tape device.\n"
+        "the tape device. Like the unload button on a real tape drive, it also sets the\n"
+        "tape drive off-line, so the operating system sees that the tape was removed.\n"
+        "Mounting the next tape puts the drive back on-line. It is safe to use while\n"
+        "the KS10 is running.\n"
         "\n"
         "The KS10 system could support 8 Tape Formatters or Tape Control Units (TCUs)\n"
         "and each TCU could support 8 Tape Drives (Units). In the KS10 FPGA, not all\n"
@@ -4607,18 +4645,45 @@ bool cmdMT_UNLOAD(int argc, char *argv[]) {
         }
     }
 
-    mtSetBootParam(tcu, unit);
+    (void) tcu;
 
-    mt.cmdUnload(tcu, mt_cfg.drive[unit].param);
-
-    if (mt_cfg.drive[unit].attached) {
-        mt_cfg.drive[unit].fp          = NULL;
-        mt_cfg.drive[unit].attached    = false;
-        mt_cfg.drive[unit].length      = 2400;
-        mt_cfg.drive[unit].filename[0] = 0;
-    } else {
+    if (!mt_cfg.drive[unit].attached) {
         printf("mt unload: unit %d is not mounted.\n", unit);
+        return true;
     }
+
+    //
+    // Unload the tape the way an operator does on a real drive: take the
+    // drive off-line and remove the tape.
+    //
+    // This does not use the RH11 or KS10 memory.  It used to issue an Unload
+    // command through the RH11 (with a controller clear) and write the boot
+    // parameters to memory, which corrupts a running operating system
+    // (TOPS-20 BUGCHK PH1PIE).  The operating system sees the drive go
+    // off-line, as it would on a real system; mounting the next tape puts
+    // the drive back on-line.
+    //
+    // Take the drive off-line first, so that the operating system can't
+    // start a new command on it.  Then stop the tape thread and wait for it
+    // to finish the command it is processing and close the tape file.  The
+    // thread must have exited before another tape is mounted on this unit,
+    // or two threads would serve the unit.
+    //
+
+    ks10_t::writeMTCCR(mt_t::online(ks10_t::readMTCCR(), unit, false));
+
+    printf("KS10: Unit %d: Unloading \"%s\".\n", unit, mt_cfg.drive[unit].filename);
+
+    mt_cfg.drive[unit].attached = false;
+    if (mt_cfg.drive[unit].tape) {
+        mt_cfg.drive[unit].tape->join();
+        delete mt_cfg.drive[unit].tape;
+        mt_cfg.drive[unit].tape = NULL;
+    }
+
+    mt_cfg.drive[unit].fp          = NULL;
+    mt_cfg.drive[unit].length      = 2400;
+    mt_cfg.drive[unit].filename[0] = 0;
 
     return true;
 }
