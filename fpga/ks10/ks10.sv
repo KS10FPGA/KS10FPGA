@@ -362,6 +362,17 @@ module KS10 (
    wire         dupTXD;                 // DUP11 Transmitter Data
    wire         dupTXFIFO_RD;           // DUP11 RX FIFO Read
    wire         dupRXFIFO_WR;           // DUP11 RX FIFO Write
+   wire         dupTXFABRT;             // DUP11 TX FIFO head is an abort
+   wire         dupTXOVF;               // DUP11 TX FIFO overflowed
+   wire         dupRXE;                 // DUP11 RX FIFO Empty
+   wire         dupCLROVF;              // DUP11 Clear TX FIFO overflow
+   wire         dupLINE;                // DUP11 Line bridge enable
+   wire [ 3: 0] dupSPEED;               // DUP11 Line speed select
+   wire         dupTXLOAD;              // DUP11 Transmitter byte load
+   wire         dupTXABORT;             // DUP11 Transmitter abort
+   wire [ 7: 0] dupTXBYTE;              // DUP11 Transmitter byte
+   wire         dupLINECLK;             // DUP11 Line bridge clock
+   wire         dupLINERXD;             // DUP11 Line bridge receive data
 
    //
    // DZ11 Signals
@@ -438,6 +449,12 @@ module KS10 (
    // This simulates the H325 Loopback Connector which is required for the
    // DUP11 diagnostics.
    //
+   // When the H325 is not installed and the console has enabled the line
+   // bridge, the DUP11 is connected to the console's line bridge (DUPLINE),
+   // which supplies the clocks and the receive data.  Clear To Send follows
+   // Request To Send while the console says the line is up.  Otherwise the
+   // transmit data is looped back as before.
+   //
 
    always @*
      begin
@@ -450,6 +467,16 @@ module KS10 (
              dupRXD <= dupTXD;
              dupRXC <= dupCLK;
              dupTXC <= dupCLK;
+          end
+        else if (dupLINE)
+          begin
+             dupCTS <= dupCTSO & dupRTS;
+             dupDSR <= dupDSRO;
+             dupDCD <= dupDCDO;
+             dupRI  <= dupRIO;
+             dupRXD <= dupLINERXD;
+             dupRXC <= dupLINECLK;
+             dupTXC <= dupLINECLK;
           end
         else
           begin
@@ -574,6 +601,12 @@ module KS10 (
       .dupRXFIFO        (dupRXFIFO),
       .dupTXFIFO_RD     (dupTXFIFO_RD),
       .dupRXFIFO_WR     (dupRXFIFO_WR),
+      .dupTXFABRT       (dupTXFABRT),
+      .dupTXOVF         (dupTXOVF),
+      .dupRXE           (dupRXE),
+      .dupCLROVF        (dupCLROVF),
+      .dupLINE          (dupLINE),
+      .dupSPEED         (dupSPEED),
       // DZ11 Interfaces
       .dzCO             (dzCO),
       .dzRI             (dzRI),
@@ -1005,7 +1038,36 @@ module KS10 (
       .dupRXC           (dupRXC),
       .dupRXD           (dupRXD),
       .dupTXC           (dupTXC),
-      .dupTXD           (dupTXD)
+      .dupTXD           (dupTXD),
+      .dupTXLOAD        (dupTXLOAD),
+      .dupTXABORT       (dupTXABORT),
+      .dupTXBYTE        (dupTXBYTE)
+   );
+
+   //
+   // DUP11 Line Bridge
+   //
+
+   DUPLINE uDUPLINE (
+      .clk              (cpuCLK),
+      .rst              (cpuRST),
+      .lineEN           (dupLINE),
+      .lineSPEED        (dupSPEED),
+      .dupTXLOAD        (dupTXLOAD),
+      .dupTXABORT       (dupTXABORT),
+      .dupTXBYTE        (dupTXBYTE),
+      .txPOP            (dupTXFIFO_RD),
+      .txDATA           (dupTXFIFO),
+      .txABORT          (dupTXFABRT),
+      .txEMPTY          (dupTXE),
+      .txOVF            (dupTXOVF),
+      .txCLROVF         (dupCLROVF),
+      .rxPUSH           (dupRXFIFO_WR),
+      .rxDATA           (dupRXFIFO),
+      .rxFULL           (dupRXF),
+      .rxEMPTY          (dupRXE),
+      .lineCLK          (dupLINECLK),
+      .lineRXD          (dupLINERXD)
    );
 
 `else
@@ -1020,6 +1082,16 @@ module KS10 (
    assign unibus[3][3].devACKO  = 0;
    assign unibus[3][3].devADDRO = 0;
    assign unibus[3][3].devDATAO = 0;
+
+   assign dupTXFIFO  = 0;
+   assign dupTXFABRT = 0;
+   assign dupTXE     = 1;
+   assign dupTXOVF   = 0;
+   assign dupRXF     = 0;
+   assign dupRXE     = 1;
+   assign dupLINECLK = 0;
+   assign dupLINERXD = 1;
+
 
 `endif
 

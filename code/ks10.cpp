@@ -64,6 +64,8 @@ volatile uint32_t *ks10_t::regRPCCR;                    //!< RP Console Control 
 volatile uint32_t *ks10_t::regMTCCR;                    //!< MT Console Control Register
 volatile uint32_t *ks10_t::regDUPCCR;                   //!< DUP11 Console Control Register
 volatile uint32_t *ks10_t::regKMCCCR;                   //!< KMC11 Console Control Register
+volatile uint32_t *ks10_t::regDUPLCR;                   //!< DUP11 Line Bridge Register
+volatile uint32_t *ks10_t::regDUPLTX;                   //!< DUP11 Line Bridge TX Data
 volatile uint64_t *ks10_t::regITR;                      //!< Instruction Trace Register
 volatile uint64_t *ks10_t::regPCIR ;                    //!< Program Counter and Instruction Register
 volatile uint64_t *ks10_t::regMTDIR;                    //!< MT Data Interface Register
@@ -136,6 +138,8 @@ ks10_t::ks10_t(bool debug) {
     regMTCCR   = reinterpret_cast<volatile       uint32_t *>(&fpgaAddrVirt[regMTCCROffset]);    // MT  Console Control Register
     regDUPCCR  = reinterpret_cast<volatile       uint32_t *>(&fpgaAddrVirt[regDUPCCROffset]);   // DUP Console Control Register
     regKMCCCR  = reinterpret_cast<volatile       uint32_t *>(&fpgaAddrVirt[regKMCCCROffset]);   // KMC Console Control Register
+    regDUPLCR  = reinterpret_cast<volatile       uint32_t *>(&fpgaAddrVirt[regDUPLCROffset]);   // DUP Line Bridge Register
+    regDUPLTX  = reinterpret_cast<volatile       uint32_t *>(&fpgaAddrVirt[regDUPLTXOffset]);   // DUP Line Bridge TX Data
     regITR     = reinterpret_cast<volatile       uint64_t *>(&fpgaAddrVirt[regITROffset]);      // Instruction Trace Register
     regPCIR    = reinterpret_cast<volatile       uint64_t *>(&fpgaAddrVirt[regPCIROffset]);     // Program Counter and Instruction Register
     regMTDIR   = reinterpret_cast<volatile       uint64_t *>(&fpgaAddrVirt[regMTDIROffset]);    // MT Data Interface Register
@@ -243,6 +247,70 @@ void ks10_t::boot(void) {
         exit(EXIT_FAILURE);
     }
 
+}
+
+//!
+//! \brief
+//!    Continue the KS10 and restore the interrupt system
+//!
+//! \details
+//!    When the KS10 halts, the microcode turns the PI (interrupt) hardware off
+//!    before it writes the Halt Status Block.  It doesn't turn the PI hardware
+//!    back on when the KS10 is continued: that only happens when the program
+//!    next executes an instruction that loads the PI hardware.  An operating
+//!    system that was halted in its idle loop waits for an interrupt that never
+//!    comes.
+//!
+//!    Therefore execute a "WRPI 0" on the way out of the halt.  It doesn't change
+//!    the state of the PI system; it only reloads the PI hardware from the
+//!    microcode's copy.
+//!
+//!    WRPI is illegal in user mode.  The VMA flags in the Halt Status Block tell
+//!    whether the KS10 was in user mode.  The address of the Halt Status Block
+//!    can't be read without executing an instruction, so look at the address that
+//!    TOPS-20 uses (000400) and the address that the microcode sets at startup
+//!    (376000), and check that the block belongs to this halt.
+//!
+//! \note
+//!    This function is thread safe.
+//!
+
+void ks10_t::resume(void) {
+    const addr_t hsbAddrs[] = {0000400, 0376000};
+    const data_t vmaUSER = 0400000000000ULL;
+
+    lockMutex();
+    if (!__halt()) {
+        __startCONT();
+        unlockMutex();
+        return;
+    }
+
+    bool valid = false;
+    bool user  = false;
+    for (addr_t hsbAddr : hsbAddrs) {
+        if ((__readMem(hsbAddr +  1) == __readMem(1)) &&                // PC
+            (__readMem(hsbAddr +  7) == 1) &&                           // ONE
+            (__readMem(hsbAddr + 13) == 0000001000001ULL)) {            // XWD1
+            valid = true;
+            user  = __readMem(hsbAddr + 16) & vmaUSER;                  // VMA flags
+            break;
+        }
+    }
+
+    if (valid && !user) {
+        __writeRegCIR((data_t)opWRPI << 18);
+        __startRUN();
+    } else {
+        __startCONT();
+    }
+    unlockMutex();
+
+    if (!valid) {
+        printf("KS10: No Halt Status Block. The interrupt system was not restored.\n");
+    } else if (user) {
+        printf("KS10: Halted in user mode. The interrupt system was not restored.\n");
+    }
 }
 
 /* ks10_ctrl_api */  //! \}

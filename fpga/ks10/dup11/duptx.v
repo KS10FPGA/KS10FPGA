@@ -61,7 +61,10 @@ module DUPTX (
       output wire         dupTXCRC,     // Transmitter CRC LSB
       output reg          dupTXDLE,     // Data Late Error
       output reg          dupTXACT,     // Active
-      output wire         dupTXD        // Serial Data
+      output wire         dupTXD,       // Serial Data
+      output wire         dupTXLOAD,    // Byte loaded into the shifter
+      output wire         dupTXABORT,   // Abort loaded into the shifter
+      output wire [ 7: 0] dupTXBYTE     // Byte loaded into the shifter
    );
 
    //
@@ -621,5 +624,20 @@ module DUPTX (
    //
 
    assign dupMDO = dupTXD;
+
+   //
+   // Line bridge tap
+   //
+   // Every character the transmitter shifts out (sync characters, data and
+   // the hardware CRC) is loaded into the USRT one byte at a time.  The line
+   // bridge (DUPLINE) copies those bytes to the console instead of
+   // deserializing dupTXD, so it never has to find the byte alignment.  An
+   // abort (transmitter underrun) is passed along so the console can discard
+   // the partial message.
+   //
+
+   assign dupTXLOAD  = dupLOAD & !dupFLAG & !dupABRT;
+   assign dupTXABORT = dupLOAD & dupABRT;
+   assign dupTXBYTE  = dupDATA;
 
 endmodule

@@ -249,6 +249,12 @@ module CSL (
       output logic [ 7: 0] dupRXFIFO,   // DUP11 RX FIFO
       output logic         dupRXFIFO_WR,// DUP11 RX FIFO Write
       output logic         dupTXFIFO_RD,// DUP11 TX FIFO Read
+      input  wire          dupTXFABRT,  // DUP11 TX FIFO head is an abort
+      input  wire          dupTXOVF,    // DUP11 TX FIFO overflowed
+      input  wire          dupRXE,      // DUP11 RX FIFO Empty
+      output logic         dupCLROVF,   // DUP11 Clear TX FIFO overflow
+      output logic         dupLINE,     // DUP11 Line bridge enable
+      output logic [ 3: 0] dupSPEED,    // DUP11 Line speed select
       // DZ11 Interfaces
       output logic [ 7: 0] dzCO,        // DZ11 Carrier Sense
       output logic [ 7: 0] dzRI,        // DZ11 Ring Indication
@@ -394,8 +400,8 @@ module CSL (
    logic [0:31] regMTCCR;       // 0x28: MT Console Control Register
    logic [0:31] regDUPCCR;      // 0x2c: DUP11 Console Control Register
    logic [0:31] regKMCCCR;      // 0x30: DUP11 Console Control Register
-                                // 0x34: Spare
-                                // 0x38: Spare
+                                // 0x34: DUP11 Line Bridge Register (see below)
+                                // 0x38: DUP11 Line Bridge TX Data (see below)
                                 // 0x3c: Spare
                                 // 0x40: Spare
                                 // 0x44: Spare
@@ -589,6 +595,30 @@ module CSL (
    wire [0:31] regLPRD   = {6'b0, lpCONFIG, lpOFFDBG, lpSIXLPI, lpOVFU, lpONLINE};
    wire [0:31] regDUPRD  = {dupTXE, 3'b0, dupRI, dupCTS, dupDSR, dupDCD, dupTXFIFO, dupRXF, dupDTR, dupRTS, 1'b0, dupH325, dupW3, dupW5, dupW6, 8'b0};
 
+   //
+   // DUP11 Line Bridge Register (0x34)
+   //
+   // Bit numbers are the console's (bit 0 is the LSB).
+   //
+   //  Read:  [7:0] TX FIFO head, [8] head is an abort, [10] TX overflow,
+   //         [11] TX empty, [12] RX full, [13] RX empty, [16] bridge enable,
+   //         [23:20] line speed.
+   //  Write: [7:0] RX data, [8] push RX data, [10] clear TX overflow,
+   //         [16] bridge enable, [23:20] line speed.
+   //
+   // DUP11 Line Bridge TX Data (0x38)
+   //
+   //  Read:  [7:0] data, [8] abort, [9] valid.
+   //
+   //  Reading this register removes the character it returns from the TX
+   //  FIFO, so the console never sees a character twice.  The FIFO reports
+   //  itself empty until the pop has completed.
+   //
+
+   wire        dupTXVALID = !dupTXE & !dupTXFIFO_RD;
+   wire [31:0] regDUPLRD  = {8'b0, dupSPEED, 3'b0, dupLINE, 2'b0, dupRXE, dupRXF, dupTXE, dupTXOVF, 1'b0, dupTXFABRT, dupTXFIFO};
+   wire [31:0] regDUPLTX  = {22'b0, dupTXVALID, dupTXFABRT, dupTXFIFO};
+
    always_ff @(posedge clk)
      begin
         if (rst)
@@ -614,8 +644,8 @@ module CSL (
                     8'h28   : axiRDATA <= regMTCCR;                  // MT Console Control Register
                     8'h2c   : axiRDATA <= regDUPRD;                  // DUP11 Console Control Register
                     8'h30   : axiRDATA <= regKMCCCR;                 // KMC11 Console Control Register
-                    8'h34   : axiRDATA <= 0;                         // Spare
-                    8'h38   : axiRDATA <= 0;                         // Spare
+                    8'h34   : axiRDATA <= regDUPLRD;                 // DUP11 Line Bridge Register
+                    8'h38   : axiRDATA <= regDUPLTX;                 // DUP11 Line Bridge TX Data
                     8'h3c   : axiRDATA <= 0;                         // Spare
                     8'h40   : axiRDATA <= 0;                         // Spare
                     8'h44   : axiRDATA <= 0;                         // Spare
@@ -763,7 +793,15 @@ module CSL (
    assign dupW3      = `dupccrW3(regDUPCCR);
    assign dupW5      = `dupccrW5(regDUPCCR);
    assign dupW6      = `dupccrW6(regDUPCCR);
-   assign dupRXFIFO  = `dupccrRXFIFO(regDUPCCR);
+
+   //
+   // DUP11 Line Bridge Register writes
+   //
+   // The RX data and the push strobe are registered together, so the FIFO
+   // sees both on the same clock.
+   //
+
+   wire dupLRWR = wrPULSE & ({axiAWADDR[7:2], 2'b00} == 8'h34);
 
    always_ff @(posedge clk)
      begin
@@ -771,11 +809,23 @@ module CSL (
           begin
              dupTXFIFO_RD <= 0;
              dupRXFIFO_WR <= 0;
+             dupCLROVF    <= 0;
+             dupRXFIFO    <= 0;
+             dupLINE      <= 0;
+             dupSPEED     <= 0;
           end
         else
           begin
-             dupTXFIFO_RD <= rdPULSE & axiWSTRB[0] & (axiARADDR[7:0] == 8'h28);
-             dupRXFIFO_WR <= wrPULSE & axiWSTRB[2] & (axiAWADDR[7:0] == 8'h28);
+             dupRXFIFO_WR <= dupLRWR & axiWSTRB[1] & axiWDATA[8];
+             dupTXFIFO_RD <= rdPULSE & ({axiARADDR[7:2], 2'b00} == 8'h38) & dupTXVALID;
+             dupCLROVF    <= dupLRWR & axiWSTRB[1] & axiWDATA[10];
+             if (dupLRWR & axiWSTRB[0])
+               dupRXFIFO <= axiWDATA[7:0];
+             if (dupLRWR & axiWSTRB[2])
+               begin
+                  dupLINE  <= axiWDATA[16];
+                  dupSPEED <= axiWDATA[23:20];
+               end
           end
      end
 
