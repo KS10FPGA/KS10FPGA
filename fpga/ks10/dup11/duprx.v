@@ -132,6 +132,7 @@ module DUPRX (
    wire       dupABRT;
    wire       dupDECSYN;
    wire       dupCRCEN;
+   wire       dupHUNT;
 
    USRT_RX uUSRT_RX (
       .clk      (clk),
@@ -139,6 +140,7 @@ module DUPRX (
       .clr      (dupINIT),
       .clken    (dupRXCEN),
       .decmode  (dupDECMD),
+      .hunt     (dupHUNT),
       .rxd      (dupRXIN),
       .synchr   (dupRXSYNADR),
       .crcen    (dupCRCEN),
@@ -214,6 +216,14 @@ module DUPRX (
 
 
    reg [3:0] state;
+
+   //
+   // Once a DEC mode message starts, the receiver stays in character sync
+   // until the receiver is disabled.  SYN characters in the message are data.
+   //
+
+   assign dupHUNT = (state != stateDEC_RECV);
+
    reg       dupRXSOM;
    reg       dupRXEOM;
    reg       dupRXCRCE;
@@ -438,21 +448,73 @@ module DUPRX (
                // stateDEC_RECV
                //
                // In this state, we've processed at least one character that
-               // is not a SYN character.  If the character is a another SYN
-               // character, start a new message.
+               // is not a SYN character.  Everything that follows is passed
+               // along, including SYN characters, until the receiver is
+               // disabled (which is how the KMC11 resynchronizes it).
+               //    a. Set RXOVR if we overran the buffer (RXDONE still
+               //       asserted)
+               //    b. Set RXDONE
                //
 
                stateDEC_RECV:
                  if (dupTXCEN)
-                   if (dupDECSYN)
-                     state <= stateDEC_SYNC;
-                   else if (dupFULL)
+                   if (dupFULL)
                      begin
-                        dupRXACT  <= dupRXDONE;
+                        dupRXOVR  <= dupRXDONE;
                         dupRXDONE <= 1;
                      end
 
              endcase
+          end
+     end
+
+   //
+   // DEC mode receive CRC
+   //
+   // In DEC (DDCMP) mode RXDBUF[RCRC] means "CRC zero": it is set when the
+   // CRC of the characters received since the SYN sequence is zero, i.e.
+   // after a good DDCMP header CRC or data CRC.  It is status, not an
+   // error, and does not set RXERR.  The KMC11 (COMIOP) checks it on the
+   // 8th character of the header and rejects the header ("invalid DDCMP
+   // header" control out) if it is clear.  SIMH's DUP11 does the same.
+   //
+   // The CRC is computed a character at a time (DDCMP CRC-16, LSB first,
+   // polynomial x^16+x^15+x^2+1, initial value zero).
+   //
+
+   function [15:0] ddcmpCRC;
+      input [15:0] crc;
+      input [ 7:0] data;
+      integer i;
+      begin
+         ddcmpCRC = crc ^ {8'b0, data};
+         for (i = 0; i < 8; i = i + 1)
+           ddcmpCRC = ddcmpCRC[0] ? ((ddcmpCRC >> 1) ^ 16'ha001) : (ddcmpCRC >> 1);
+      end
+   endfunction
+
+   wire [15:0] dupDECCRCNXT;
+   reg  [15:0] dupDECCRC;
+   reg         dupRXCRCZ;
+
+   assign dupDECCRCNXT = ddcmpCRC(dupDECCRC, dupDATA);
+
+   always @(posedge clk)
+     begin
+        if (rst | dupINIT | !dupRXEN)
+          begin
+             dupDECCRC <= 0;
+             dupRXCRCZ <= 0;
+          end
+        else if (dupTXCEN)
+          begin
+             if (dupDECSYN & dupHUNT)
+               dupDECCRC <= 0;
+             else if (dupFULL & ((state == stateDEC_SYNC) | (state == stateDEC_RECV)))
+               begin
+                  dupDECCRC <= dupDECCRCNXT;
+                  dupRXCRCZ <= (dupDECCRCNXT == 16'h0000);
+               end
           end
      end
 
@@ -466,6 +528,6 @@ module DUPRX (
    // Build upper half of RXDBUF
    //
 
-   assign regRXDBUF = {dupRXERR, dupRXOVR, 1'b0, dupRXCRCE, 1'b0, dupRXABRT, dupRXEOM, dupRXSOM, dupRXDAT};
+   assign regRXDBUF = {dupRXERR, dupRXOVR, 1'b0, (dupDECMD ? dupRXCRCZ : dupRXCRCE), 1'b0, dupRXABRT, dupRXEOM, dupRXSOM, dupRXDAT};
 
 endmodule

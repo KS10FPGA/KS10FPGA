@@ -323,6 +323,12 @@ module de10_ks10 (
    //
 
    assign DZ_TXD[6:0] = dz_txd[6:0];
-   assign dz_rxd[7:0] = {1'b0, DZ_RXD[6:0]};
+
+   //
+   // DZ11 line 7 is not connected.  An idle serial line is a one.  A zero is
+   // an endless break, which fills the DZ11 silo with null characters.
+   //
+
+   assign dz_rxd[7:0] = {1'b1, DZ_RXD[6:0]};
 
 endmodule

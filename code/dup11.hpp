@@ -106,4 +106,24 @@ class dup11_t {
         }
 };
 
+//!
+//! \brief
+//!    DUP11 Line Bridge
+//!
+//! \details
+//!    Connects the DUP11 to a DDCMP over TCP peer (SIMH or PyDECnet) through
+//!    the FPGA line bridge, so that the KS10 can use DECnet through the
+//!    KMC11/DUP11 (KDP).
+//!
+
+class dupline_t {
+    public:
+        static bool attach(unsigned int lport, const char *rhost, unsigned int rport, unsigned int speed, bool trace);
+        static void detach(void);
+        static void setTrace(bool trace);
+        static void status(void);
+        static bool validSpeed(unsigned int bps);
+        static void printSpeeds(void);
+};
+
 #endif

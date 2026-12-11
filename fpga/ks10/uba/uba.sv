@@ -1166,31 +1166,56 @@ module UBA (
                 begin
                    devACKO[devSEL]  <= 1;
                    devDATAO[devSEL] <= devDATAI[1];
-                   state            <= stateDONE;
+                   devREQO[1]       <= 0;
+                   devREQO[2]       <= 0;
+                   devREQO[3]       <= 0;
+                   devREQO[4]       <= 0;
+                   devREQO[5]       <= 0;
+                   state            <= stateWAITDEVREQ;
                 end
               else if (devACKI[2])
                 begin
                    devACKO[devSEL]  <= 1;
                    devDATAO[devSEL] <= devDATAI[2];
-                   state            <= stateDONE;
+                   devREQO[1]       <= 0;
+                   devREQO[2]       <= 0;
+                   devREQO[3]       <= 0;
+                   devREQO[4]       <= 0;
+                   devREQO[5]       <= 0;
+                   state            <= stateWAITDEVREQ;
                 end
               else if (devACKI[3])
                 begin
                    devACKO[devSEL]  <= 1;
                    devDATAO[devSEL] <= devDATAI[3];
-                   state            <= stateDONE;
+                   devREQO[1]       <= 0;
+                   devREQO[2]       <= 0;
+                   devREQO[3]       <= 0;
+                   devREQO[4]       <= 0;
+                   devREQO[5]       <= 0;
+                   state            <= stateWAITDEVREQ;
                 end
               else if (devACKI[4])
                 begin
                    devACKO[devSEL]  <= 1;
                    devDATAO[devSEL] <= devDATAI[4];
-                   state            <= stateDONE;
+                   devREQO[1]       <= 0;
+                   devREQO[2]       <= 0;
+                   devREQO[3]       <= 0;
+                   devREQO[4]       <= 0;
+                   devREQO[5]       <= 0;
+                   state            <= stateWAITDEVREQ;
                 end
               else if (devACKI[5])
                 begin
                    devACKO[devSEL]  <= 1;
                    devDATAO[devSEL] <= devDATAI[5];
-                   state            <= stateDONE;
+                   devREQO[1]       <= 0;
+                   devREQO[2]       <= 0;
+                   devREQO[3]       <= 0;
+                   devREQO[4]       <= 0;
+                   devREQO[5]       <= 0;
+                   state            <= stateWAITDEVREQ;
                 end
               else if (!devREQI[devSEL])
                 state <= stateDONE;

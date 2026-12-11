@@ -147,6 +147,8 @@ class ks10_t {
             regMTCCROffset   = 0x28,                    //!< MT   Console Control Register
             regDUPCCROffset  = 0x2c,                    //!< DUP  Console Control Register
             regKMCCCROffset  = 0x30,                    //!< KMC  Console Control Register
+            regDUPLCROffset  = 0x34,                    //!< DUP  Line Bridge Register
+            regDUPLTXOffset  = 0x38,                    //!< DUP  Line Bridge TX Data
             regITROffset     = 0x50,                    //!< Instruction Trace Register
             regPCIROffset    = 0x58,                    //!< Program Counter and Instruction Register
             regMTDIROffset   = 0x60,                    //!< MT Data Interface Register
@@ -310,6 +312,24 @@ class ks10_t {
 
         //!
         //! \brief
+        //!    DUPLCR (DUP11 Line Bridge Register) Bits
+        //!
+
+        enum duplcr_bits_t : uint32_t {
+            duplcrDATA   = 0x000000ff,                  //!< TX FIFO head (read) or RX data (write)
+            duplcrTXABRT = 0x00000100,                  //!< TX FIFO head is an abort (read)
+            duplcrRXPUSH = 0x00000100,                  //!< Push RX data (write)
+            dupltxVALID  = 0x00000200,                  //!< DUPLTX: a character was returned
+            duplcrTXOVF  = 0x00000400,                  //!< TX FIFO overflowed (read) or clear it (write)
+            duplcrTXE    = 0x00000800,                  //!< TX FIFO empty (read)
+            duplcrRXF    = 0x00001000,                  //!< RX FIFO full (read)
+            duplcrRXE    = 0x00002000,                  //!< RX FIFO empty (read)
+            duplcrENABLE = 0x00010000,                  //!< Line bridge enable
+            duplcrSPEED  = 0x00f00000,                  //!< Line speed select
+        };
+
+        //!
+        //! \brief
         //!    LPCCR Configuration Bits
         //!
 
@@ -378,6 +398,9 @@ class ks10_t {
         static void writeKMCCCR(uint32_t data);
         static uint32_t readDUPCCR(void);
         static void writeDUPCCR(uint32_t data);
+        static uint32_t readDUPLCR(void);
+        static void writeDUPLCR(uint32_t data);
+        static uint32_t readDUPLTX(void);
         static uint32_t readDZCCR(void);
         static void writeDZCCR(uint32_t data);
         static uint32_t readLPCCR(void);
@@ -420,6 +443,7 @@ class ks10_t {
         static void startSTEP(void);
         static void startEXEC(void);
         static void startCONT(void);
+        static void resume(void);
         static void testRegs(void);
         static void printMTDEBUG(void);
         static void printRPDEBUG(void);
@@ -475,6 +499,8 @@ class ks10_t {
         static volatile       uint32_t *regMTCCR;               //!< MT Console Control Register
         static volatile       uint32_t *regDUPCCR;              //!< DUP11 Console Control Register
         static volatile       uint32_t *regKMCCCR;              //!< KMC11 Console Control Register
+        static volatile       uint32_t *regDUPLCR;              //!< DUP11 Line Bridge Register
+        static volatile       uint32_t *regDUPLTX;              //!< DUP11 Line Bridge TX Data
         static volatile       uint64_t *regITR;                 //!< Instruction Trace Register
         static volatile       uint64_t *regPCIR;                //!< Program Counter and Instruction Register
         static volatile       uint64_t *regMTDIR;               //!< MT Data Interface Register
@@ -992,6 +1018,52 @@ inline uint32_t ks10_t::readDUPCCR(void) {
 
 inline void ks10_t::writeDUPCCR(uint32_t data) {
     *regDUPCCR = data;
+}
+
+//!
+//! \brief
+//!    This function reads a 32-bit value from the DUPLCR (DUP11 Line Bridge
+//!    Register)
+//!
+//! \returns
+//!    contents of the DUPLCR register
+//!
+//! \note
+//!    This function is thread safe.
+//!
+
+inline uint32_t ks10_t::readDUPLCR(void) {
+    return *regDUPLCR;
+}
+
+//!
+//! \brief
+//!    This function writes a 32-bit value to the DUPLCR (DUP11 Line Bridge
+//!    Register)
+//!
+//! \param data -
+//!    data is the data to be written to the DUPLCR
+//!
+//! \note
+//!    This function is thread safe.
+//!
+
+inline void ks10_t::writeDUPLCR(uint32_t data) {
+    *regDUPLCR = data;
+}
+
+//!
+//! \brief
+//!    This function reads the next character from the DUP11 line bridge TX
+//!    FIFO.  Reading the register removes the character from the FIFO.
+//!
+//! \returns
+//!    The character, with dupltxVALID set if there was one and duplcrTXABRT
+//!    set if it is a transmitter abort.
+//!
+
+inline uint32_t ks10_t::readDUPLTX(void) {
+    return *regDUPLTX;
 }
 
 //!

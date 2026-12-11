@@ -59,6 +59,7 @@ module USRT_RX (
       input  wire       clr,            // Clear
       input  wire       clken,          // Clock enable
       input  wire       decmode,        // DEC (DDCMP) Mode
+      input  wire       hunt,           // Synchronize to SYN characters (DEC Mode)
       input  wire       rxd,            // Receiver serial data
       input  wire [7:0] synchr,         // Sync character
       output wire       crcen,          // Stuff bits (zero bit deletion)
@@ -181,8 +182,12 @@ module USRT_RX (
    // The sync signal can either be a flag character in SDLC mode, or a
    // SYN character in DDCMP mode.
    //
+   // In DDCMP mode the message is transparent: the data may contain the same
+   // bit sequence as a pair of SYN characters.  Therefore the receiver only
+   // synchronizes to SYN characters when it is hunting for a message.
+   //
 
-   wire sync = decmode ? decsyn : flag;
+   wire sync = decmode ? (decsyn & hunt) : flag;
 
    //
    // Receiver bit counter

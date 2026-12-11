@@ -267,9 +267,19 @@ module NXD (
             //
             // Finish IO cycle
             //
+            //  An IO instruction finishes with CLR IO LATCH.  When the console
+            //  executes an instruction (EX, ST, or CO) the microcode reads it
+            //  from the Console Instruction Register with an IO cycle and
+            //  never does a CLR IO LATCH.  The state machine stayed here until
+            //  the program did an IO instruction.  Until then no WRU cycle
+            //  waited for its ACK, so every Unibus interrupt was taken as an
+            //  unvectored interrupt, the device was not serviced, and the
+            //  interrupt repeated forever.  The cycle is also finished when the
+            //  VMA has been loaded with something that is not an IO address.
+            //
 
             stateACKIO:
-              if (ioCLEAR)
+              if (ioCLEAR | !busIO)
                 begin
                    busy  <= 0;
                    state <= stateIDLE;

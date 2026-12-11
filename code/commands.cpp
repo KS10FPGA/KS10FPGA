@@ -1206,7 +1206,7 @@ bool command_t::cmdCPU(int argc, char *argv[]) {
                 case 8:
                 case 9:
                     printf("cp cont: continued.\n");
-                    ks10_t::startCONT();
+                    ks10_t::resume();
                     return consoleOutput();
                 case 10:
                 case 11:
@@ -1333,7 +1333,7 @@ bool command_t::cmdCO(int argc, char *argv[]) {
         printf("co: additional arguments ignored\n");
     }
 
-    ks10_t::startCONT();
+    ks10_t::resume();
     return consoleOutput();
 }
 
@@ -1621,6 +1621,140 @@ static bool cmdDUP_CONF(int argc, char *argv[]) {
 
 //!
 //! \brief
+//!    Attach the DUP11 to a DDCMP over TCP peer
+//!
+//! \param [in] argc
+//!    Number of arguments.
+//!
+//! \param [in] argv
+//!    Array of pointers to the argument.
+//!
+//! \returns
+//!    True if the interpreter should print a prompt after completion;
+//!    otherwise false.
+//!
+
+static bool cmdDUP_ATTACH(int argc, char *argv[]) {
+
+    static const char *usage =
+        "\n"
+        "The \"du[p] attach\" command connects the DUP11 (and so the KMC11/DUP11\n"
+        "DECnet line) to a DDCMP over TCP peer such as PyDECnet or SIMH.  The\n"
+        "messages are sent as SIMH does it: complete DDCMP messages with their\n"
+        "CRCs and no other framing (PyDECnet \"DDCMP --mode tcp\").\n"
+        "\n"
+        "Like SIMH, the console both listens for the peer's connection and, when\n"
+        "the peer's address is given, connects to it.  Whichever connects first is\n"
+        "used.  When the connection is lost it is retried every few seconds.\n"
+        "\n"
+        "Usage: dup attach [--port=port] [--connect=host:port] [--speed=bps] [--trace]\n"
+        "\n"
+        "Valid options are:\n"
+        "   [--help]              Print help.\n"
+        "   [--port=port]         Listen for the peer on this TCP port.\n"
+        "   [--connect=host:port] Connect to the peer at host:port.\n"
+        "   [--speed=bps]         Line speed.  The default is 19200.  The KMC11 is too\n"
+        "                         slow to send and receive at the same time at 56000.\n"
+        "   [--trace]             Print each DDCMP message.\n"
+        "\n"
+        "At least one of --port and --connect is required.\n"
+        "\n"
+        "Example (PyDECnet circuit \"circuit KDP-0 DDCMP --mode tcp --local-port 4001\n"
+        "--remote-address ks10 --remote-port 4000\" on the router):\n"
+        "\n"
+        "  dup attach --port=4000 --connect=router:4001\n"
+        "\n"
+        "See also: \"dup detach\", \"dup stat\", \"dup trace\".\n"
+        "\n";
+
+    static const struct option options[] = {
+        {"help",    no_argument,       0, 0},  // 0
+        {"port",    required_argument, 0, 0},  // 1
+        {"connect", required_argument, 0, 0},  // 2
+        {"speed",   required_argument, 0, 0},  // 3
+        {"trace",   no_argument,       0, 0},  // 4
+        {0,         0,                 0, 0},  // 5
+    };
+
+    unsigned int lport = 0;
+    unsigned int rport = 0;
+    unsigned int speed = 19200;
+    bool trace = false;
+    static char rhost[256];
+    rhost[0] = 0;
+
+    opterr = 0;
+    for (;;) {
+        int index = 0;
+        int ret = getopt_long(argc, argv, "", options, &index);
+        if (ret == -1) {
+            break;
+        } else if (ret == '?') {
+            printf("dup attach: unrecognized option \"%s\"\n\n%s", argv[optind-1], usage);
+            return true;
+        } else {
+            switch (index) {
+                case 0: // HELP
+                    printf(usage);
+                    return true;
+                case 1: // PORT
+                    lport = strtoul(optarg, NULL, 10);
+                    if ((lport == 0) || (lport > 65535)) {
+                        printf("dup attach: invalid port \"%s\"\n", optarg);
+                        return true;
+                    }
+                    break;
+                case 2: { // CONNECT
+                    const char *colon = strrchr(optarg, ':');
+                    if ((colon == NULL) || (colon == optarg) || ((size_t)(colon - optarg) >= sizeof(rhost))) {
+                        printf("dup attach: --connect needs host:port\n");
+                        return true;
+                    }
+                    memcpy(rhost, optarg, colon - optarg);
+                    rhost[colon - optarg] = 0;
+                    rport = strtoul(colon + 1, NULL, 10);
+                    if ((rport == 0) || (rport > 65535)) {
+                        printf("dup attach: invalid port \"%s\"\n", colon + 1);
+                        return true;
+                    }
+                    break;
+                }
+                case 3: // SPEED
+                    speed = strtoul(optarg, NULL, 10);
+                    if (!dupline_t::validSpeed(speed)) {
+                        printf("dup attach: speed must be one of:");
+                        dupline_t::printSpeeds();
+                        printf("\n");
+                        return true;
+                    }
+                    break;
+                case 4: // TRACE
+                    trace = true;
+                    break;
+            }
+        }
+    }
+
+    if ((lport == 0) && (rhost[0] == 0)) {
+        printf("dup attach: --port or --connect is required.\n\n%s", usage);
+        return true;
+    }
+
+    if (dupline_t::attach(lport, rhost[0] ? rhost : NULL, rport, speed, trace)) {
+        printf("KS10: DUP11 line attached at %u bps.", speed);
+        if (lport) {
+            printf(" Listening on port %u.", lport);
+        }
+        if (rhost[0]) {
+            printf(" Connecting to %s:%u.", rhost, rport);
+        }
+        printf("\n");
+    }
+    return true;
+}
+
+//!
+//! \brief
 //!    Configure DUP11 Synchronous Serial Interface
 //!
 //! \param [in] argc
@@ -1646,10 +1780,14 @@ bool command_t::cmdDUP(int argc, char *argv[]) {
         "The dup command are:\n"
         "  conf[ig]  Configure the DUP11 device\n"
         "  dump      Dump DUP registers\n"
-        "  stat[us]  Dump DUO registers\n"
+        "  stat[us]  Dump DUP registers and the line status\n"
+        "  attach    Connect the DUP11 line to a DDCMP over TCP peer (DECnet)\n"
+        "  detach    Disconnect the DUP11 line\n"
+        "  trace     Turn DDCMP message tracing on or off (dup trace on|off)\n"
         "\n"
         "See also:\n"
         "  du conf --help\n"
+        "  du attach --help\n"
        "\n";
 
     //
@@ -1673,6 +1811,17 @@ bool command_t::cmdDUP(int argc, char *argv[]) {
         dp.dumpRegs();
     } else if (strncasecmp(argv[1], "stat", 4) == 0) {
         dp.dumpRegs();
+        dupline_t::status();
+    } else if (strncasecmp(argv[1], "attach", 3) == 0) {
+        cmdDUP_ATTACH(argc - 1, argv + 1);
+    } else if (strncasecmp(argv[1], "detach", 3) == 0) {
+        dupline_t::detach();
+    } else if (strncasecmp(argv[1], "trace", 3) == 0) {
+        if ((argc > 2) && (strcasecmp(argv[2], "off") == 0)) {
+            dupline_t::setTrace(false);
+        } else {
+            dupline_t::setTrace(true);
+        }
     } else {
         printf("du: unrecognized command\n");
     }
@@ -4836,6 +4985,9 @@ bool command_t::cmdRD(int argc, char *argv[]) {
         "\n"
         "Usage: rd [--help] <ac <reg>> | <io addr> | <mem addr <length>> | aprid |\n"
         "          apr | pi |ubr | ebr | spb | csb | cstm | pur | tim | int | hsb | pc\n"
+        "\n"
+        "\"rd mem\" can be used while the KS10 is running.  The KS10 must be halted for\n"
+        "the others.\n"
         "\n";
 
     static const struct option options[] = {
@@ -4862,7 +5014,18 @@ bool command_t::cmdRD(int argc, char *argv[]) {
         }
     }
 
-    if (!ks10_t::halt()) {
+    if (argc < 2) {
+        printf(usage);
+        return true;
+    }
+
+    //
+    // Memory is read through the console interface, so it can be read while the
+    // KS10 is running.  The other reads are done by the KS10 (which must be
+    // halted) or could disturb a running device.
+    //
+
+    if ((strncasecmp(argv[1], "mem", 3) != 0) && !ks10_t::halt()) {
         printf("KS10: CPU is running. Halt it first.\n");
         return true;
     }

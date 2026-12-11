@@ -61,7 +61,10 @@ module DUPTX (
       output wire         dupTXCRC,     // Transmitter CRC LSB
       output reg          dupTXDLE,     // Data Late Error
       output reg          dupTXACT,     // Active
-      output wire         dupTXD        // Serial Data
+      output wire         dupTXD,       // Serial Data
+      output wire         dupTXLOAD,    // Byte loaded into the shifter
+      output wire         dupTXABORT,   // Abort loaded into the shifter
+      output wire [ 7: 0] dupTXBYTE     // Byte loaded into the shifter
    );
 
    //
@@ -149,14 +152,24 @@ module DUPTX (
                   // Handle abort sequences
                   //
 
-                  if (dupEMPTY & dupSEND & dupTXABRT)
+                  // The abort character was accepted, so set TXDONE (as
+                  // stateMARKHOLD does).  COMIOP sends the DDCMP trailing
+                  // pad as aborts and waits for TXDONE after each one.
+                  //
+                  // TXDONE is already set while the high byte of the CRC is
+                  // being sent, so COMIOP writes its first abort then.  The
+                  // abort must wait until the low byte of the CRC has been
+                  // loaded, otherwise it replaces it and the message is lost.
+                  //
+                  if (dupEMPTY & dupSEND & dupTXABRT & (state != stateSENDCRCHI))
                     begin
-                       dupFLAG <= 0;
-                       dupABRT <= 1;
-                       dupZBI  <= 0;
-                       dupLOAD <= 1;
-                       dupDATA <= 0;
-                       state   <= stateWAIT;
+                       dupFLAG   <= 0;
+                       dupABRT   <= 1;
+                       dupZBI    <= 0;
+                       dupLOAD   <= 1;
+                       dupDATA   <= 0;
+                       dupTXDONE <= 1;
+                       state     <= stateWAIT;
                     end
 
                   else
@@ -173,8 +186,13 @@ module DUPTX (
                       // sequence. This is tested by TEST 60.
                       //
 
+                      // In DEC mode a message can also start without TXSOM:
+                      // SEND is set and a character has been written to
+                      // TXDBUF (TXDONE clear).  The KMC11 (COMIOP) sends
+                      // DDCMP this way; SIMH's DUP11 also starts on SEND.
+                      //
                       stateIDLE:
-                        if (dupTXCEN & dupSEND & dupTXSOM)
+                        if (dupTXCEN & dupSEND & (dupTXSOM | (dupDECMD & !dupTXDONE)))
                           if (!dupDECMD & dupTXEOM)
                             state <= statePREFLAG1;
                           else
@@ -422,12 +440,31 @@ module DUPTX (
                       //         will be repeated sent until either SEND negates
                       //         or EOM negates.
                       //
+                      //     In DEC Mode a character may already be waiting
+                      //     (SEND set, TXDONE clear): the KMC11 (COMIOP)
+                      //     writes the first data character of a DDCMP data
+                      //     message while the header CRC is being sent.
+                      //     Continue with it instead of ending the
+                      //     transmission (stateDONE would set TXDONE and the
+                      //     character would be lost).  A plain character
+                      //     starts a new CRC block; a TXSOM character goes
+                      //     back to sending SYNs.
+                      //
 
                       stateSENDCRCLO:
                         if (dupEMPTY)
                           begin
                              if (dupDECMD)
-                               state <= stateDONE;
+                               if (dupSEND & !dupTXDONE)
+                                 if (dupTXSOM)
+                                   state <= stateSTARTSYNC;
+                                 else
+                                   begin
+                                      dupCRCINIT <= 1;
+                                      state      <= statePAYLOAD;
+                                   end
+                               else
+                                 state <= stateDONE;
                              else
                                begin
                                   dupFLAG <= 1;
@@ -587,5 +624,20 @@ module DUPTX (
    //
 
    assign dupMDO = dupTXD;
+
+   //
+   // Line bridge tap
+   //
+   // Every character the transmitter shifts out (sync characters, data and
+   // the hardware CRC) is loaded into the USRT one byte at a time.  The line
+   // bridge (DUPLINE) copies those bytes to the console instead of
+   // deserializing dupTXD, so it never has to find the byte alignment.  An
+   // abort (transmitter underrun) is passed along so the console can discard
+   // the partial message.
+   //
+
+   assign dupTXLOAD  = dupLOAD & !dupFLAG & !dupABRT;
+   assign dupTXABORT = dupLOAD & dupABRT;
+   assign dupTXBYTE  = dupDATA;
 
 endmodule

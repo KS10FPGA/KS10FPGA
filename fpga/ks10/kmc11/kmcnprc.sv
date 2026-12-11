@@ -56,6 +56,9 @@ module KMCNPRC (
       input  wire  [10: 0] kmcMAR,      // MAR register
       input  wire  [ 7: 0] kmcALU,      // ALU register
       input  wire          kmcMPBUSY,   // Multiport RAM Busy
+      input  wire          kmcWRIO,     // NPR out address is in the IO page
+      input  wire  [35: 0] kmcDATAI,    // NPR data in
+      output logic         kmcRPWRD,    // Read cycle of a Read/Pause/Write
       output logic         kmcSETNXM,   // Non-existent Memory
       output logic [35: 0] kmcRPWD,     // Read/Pause/Write Data
       output logic [ 7: 0] kmcNPRC      // NPRC register
@@ -72,7 +75,20 @@ module KMCNPRC (
    // Microcode Decode
    //
 
-   wire kmcLDNPRC = `kmcCRAM_OBUSS(kmcCRAM) == `kmcCRAM_OBUSS_NPR;
+   //
+   // Only MOV instructions have a destination.  On a JMP, CRAM[10:8] is the
+   // branch condition, not a destination.
+   //
+
+   wire kmcSRCMOV = ((`kmcCRAM_SRC(kmcCRAM) == `kmcCRAM_SRC_MOV_IMMED) |
+                     (`kmcCRAM_SRC(kmcCRAM) == `kmcCRAM_SRC_MOV_IBUS ) |
+                     (`kmcCRAM_SRC(kmcCRAM) == `kmcCRAM_SRC_MOV_MEM  ) |
+                     (`kmcCRAM_SRC(kmcCRAM) == `kmcCRAM_SRC_MOV_BRG  ) |
+                     (`kmcCRAM_SRC(kmcCRAM) == `kmcCRAM_SRC_MOV_IBUSS));
+
+   wire kmcLDNPRC = (kmcSRCMOV &
+                     (`kmcCRAM_DST(kmcCRAM)   == `kmcCRAM_DST_OBUSS) &
+                     (`kmcCRAM_OBUSS(kmcCRAM) == `kmcCRAM_OBUSS_NPR));
 
    //
    // Bit 7: Byte Xfer
@@ -142,11 +158,25 @@ module KMCNPRC (
    // before generting the DMA request or the DMA address will be incorrect.
    //
 
-   localparam [1:0] stateIDLE = 0,
-                    stateREQO = 1,
-                    stateDONE = 2;
+   //
+   // Read/Pause/Write
+   //
+   // A KS10 memory write stores a whole 36-bit word, which holds two 16-bit
+   // Unibus words.  The UBA passes device data straight through, so an NPR
+   // out to memory reads the 36-bit word first (stateRPWRD), then writes it
+   // back with only the addressed word or byte replaced (see the bus mux in
+   // kmc11.sv).  NPR outs to the IO page are written directly.
+   //
+   // The NPRRQ bit stays set from the request until the write is done.
+   //
 
-   logic [ 1:0] state;
+   localparam [2:0] stateIDLE   = 0,
+                    stateREQO   = 1,
+                    stateDONE   = 2,
+                    stateRPWRD  = 3,
+                    stateRPWGAP = 4;
+
+   logic [ 2:0] state;
    logic [11:0] kmcNXMCNT;
 
    always_ff @(posedge clk)
@@ -154,6 +184,7 @@ module KMCNPRC (
         if (rst | kmcINIT)
           begin
              devREQO   <= 0;
+             kmcRPWRD  <= 0;
              kmcSETNXM <= 0;
              kmcRPWD   <= 0;
              kmcNXMCNT <= kmcNXMVAL;
@@ -166,8 +197,47 @@ module KMCNPRC (
                 begin
                    devREQO   <= 1;
                    kmcNXMCNT <= kmcNXMVAL;
+                   if (`kmcNPRC_NPRO(kmcALU) & !kmcWRIO)
+                     begin
+                        kmcRPWRD <= 1;
+                        state    <= stateRPWRD;
+                     end
+                   else
+                     state <= stateREQO;
+                end
+
+            //
+            // Read the memory word
+            //
+
+            stateRPWRD:
+              if (devACKI)
+                begin
+                   devREQO <= 0;
+                   kmcRPWD <= kmcDATAI;
+                   state   <= stateRPWGAP;
+                end
+              else if (kmcNXMCNT != 0)
+                kmcNXMCNT <= kmcNXMCNT - 1'b1;
+              else
+                begin
+                   kmcSETNXM <= 1;
+                   state     <= stateDONE;
+                end
+
+            //
+            // Wait for the UBA to finish the read, then request the write
+            //
+
+            stateRPWGAP:
+              if (!devACKI)
+                begin
+                   devREQO   <= 1;
+                   kmcRPWRD  <= 0;
+                   kmcNXMCNT <= kmcNXMVAL;
                    state     <= stateREQO;
                 end
+
             stateREQO:
               if (devACKI)
                 state <= stateDONE;
@@ -178,13 +248,19 @@ module KMCNPRC (
                    kmcSETNXM <= 1;
                    state     <= stateDONE;
                 end
+
             stateDONE:
               begin
                  devREQO   <= 0;
+                 kmcRPWRD  <= 0;
                  kmcSETNXM <= 0;
                  kmcNXMCNT <= kmcNXMVAL;
                  state     <= stateIDLE;
               end
+
+            default:
+              state <= stateIDLE;
+
           endcase
      end
 
@@ -192,6 +268,6 @@ module KMCNPRC (
    // Build NPRC Register
    //
 
-   assign kmcNPRC = {kmcBYTEXFER, kmcMAR[10], kmcMAR[8], kmcNPRO, kmcBAEI, kmcNLXFER, devREQO};
+   assign kmcNPRC = {kmcBYTEXFER, kmcMAR[10], kmcMAR[8], kmcNPRO, kmcBAEI, kmcNLXFER, devREQO | kmcRPWRD};
 
 endmodule

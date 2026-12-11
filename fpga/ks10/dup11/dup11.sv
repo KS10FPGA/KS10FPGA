@@ -77,7 +77,10 @@ module DUP11 (
       input  wire         dupRXC,                       // Receiver Clock
       input  wire         dupRXD,                       // Receiver Data
       input  wire         dupTXC,                       // Transmitter Clock
-      output wire         dupTXD                        // Transmitter Data
+      output wire         dupTXD,                       // Transmitter Data
+      output wire         dupTXLOAD,                    // Transmitter byte load (line bridge)
+      output wire         dupTXABORT,                   // Transmitter abort (line bridge)
+      output wire [ 7: 0] dupTXBYTE                     // Transmitter byte (line bridge)
    );
 
    //
@@ -355,7 +358,10 @@ module DUP11 (
       .dupTXCRC     (dupTXCRC),
       .dupTXDLE     (dupTXDLE),
       .dupTXACT     (dupTXACT),
-      .dupTXD       (dupTXD)
+      .dupTXD       (dupTXD),
+      .dupTXLOAD    (dupTXLOAD),
+      .dupTXABORT   (dupTXABORT),
+      .dupTXBYTE    (dupTXBYTE)
    );
 
    //
@@ -661,5 +667,225 @@ module DUP11 (
    );
 
 `endif
+
+endmodule
+
+//
+// DUP11 Line Bridge
+//
+// Details
+//  This connects the DUP11 to the console instead of a modem so that the
+//  console can carry the synchronous line over TCP/IP (DDCMP over TCP, as
+//  SIMH and PyDECnet do it).
+//
+//  Transmit: every character the DUP11 transmitter loads into its shifter
+//   (sync characters, data and the hardware CRC) is written to the TX FIFO.
+//   The console reads the FIFO, finds the DDCMP messages and sends them.
+//   An abort (transmitter underrun) is written as an entry with the abort
+//   flag set.
+//
+//  Receive: the console writes complete DDCMP messages (with leading sync
+//   characters) to the RX FIFO.  They are shifted into the DUP11 receiver
+//   serially, LSB first, so the DUP11's own sync detection and CRC checking
+//   are used.  When the RX FIFO is empty the line idles with sync fill, as a
+//   real DDCMP line does.
+//
+//  Clock: this module is the modem.  It supplies the transmit and receive
+//   clocks at the selected bit rate.
+//
+//  The FIFOs are cleared and the line is held idle when the bridge is
+//   disabled.
+//
+
+module DUPLINE (
+      input  wire         clk,          // Clock
+      input  wire         rst,          // Reset
+      input  wire         lineEN,       // Line bridge enable
+      input  wire [ 3: 0] lineSPEED,    // Line speed select
+      // DUP11 transmitter tap
+      input  wire         dupTXLOAD,    // Byte loaded into the shifter
+      input  wire         dupTXABORT,   // Abort loaded into the shifter
+      input  wire [ 7: 0] dupTXBYTE,    // Byte loaded into the shifter
+      // Console TX FIFO interface
+      input  wire         txPOP,        // Remove the head of the TX FIFO
+      output wire [ 7: 0] txDATA,       // Head of the TX FIFO
+      output wire         txABORT,      // Head of the TX FIFO is an abort
+      output wire         txEMPTY,      // TX FIFO empty
+      output reg          txOVF,        // TX FIFO overflowed (sticky)
+      input  wire         txCLROVF,     // Clear TX FIFO overflow
+      // Console RX FIFO interface
+      input  wire         rxPUSH,       // Write rxDATA to the RX FIFO
+      input  wire [ 7: 0] rxDATA,       // RX data
+      output wire         rxFULL,       // RX FIFO full
+      output wire         rxEMPTY,      // RX FIFO empty
+      // Line
+      output reg          lineCLK,      // Transmit and receive clock
+      output reg          lineRXD       // Receive data
+   );
+
+   localparam [7:0] SYN = 8'h96;        // DDCMP sync character
+
+   //
+   // Bit rate
+   //
+   // lineCLK toggles every 'div' clocks.
+   //
+
+   localparam integer FRQ = `CLKFRQ;
+
+   reg [15:0] div;
+
+   always @*
+     begin
+        case (lineSPEED)
+          4'd1   : div = FRQ / (2 *   19200);
+          4'd2   : div = FRQ / (2 *   38400);
+          4'd3   : div = FRQ / (2 *   56000);
+          4'd4   : div = FRQ / (2 *   64000);
+          4'd5   : div = FRQ / (2 *  128000);
+          4'd6   : div = FRQ / (2 *  256000);
+          4'd7   : div = FRQ / (2 *  500000);
+          4'd8   : div = FRQ / (2 * 1000000);
+          default: div = FRQ / (2 *    9600);
+        endcase
+     end
+
+   reg [15:0] count;
+
+   always @(posedge clk)
+     begin
+        if (rst | !lineEN)
+          begin
+             count   <= 0;
+             lineCLK <= 0;
+          end
+        else if (count == 0)
+          begin
+             count   <= div - 1'b1;
+             lineCLK <= !lineCLK;
+          end
+        else
+          count <= count - 1'b1;
+     end
+
+   //
+   // The DUP11 transmitter shifts on the rising edge of the clock and the
+   // receiver samples on the falling edge, so the receive data changes on
+   // the rising edge.
+   //
+
+   wire lineRISE = lineEN & (count == 0) & !lineCLK;
+
+   //
+   // TX FIFO
+   //
+   // The FIFO's output register is updated one clock after a write into an
+   // empty FIFO and one clock after a read, so the FIFO is reported empty
+   // for that clock.  Otherwise a read in that clock would see stale data.
+   //
+
+   wire txFULL;
+   wire txFEMPTY;
+   reg  txSETTLE;
+   wire txPUSH = lineEN & (dupTXLOAD | dupTXABORT);
+
+   always @(posedge clk)
+     begin
+        if (rst)
+          txSETTLE <= 1;
+        else
+          txSETTLE <= txFEMPTY | txPOP;
+     end
+
+   assign txEMPTY = txFEMPTY | txSETTLE;
+
+   FIFO #(
+      .SIZE     (1024),
+      .WIDTH    (9)
+   ) uTXFIFO (
+      .clk      (clk),
+      .rst      (rst),
+      .clr      (!lineEN),
+      .clken    (1'b1),
+      .rd       (txPOP & !txEMPTY),
+      .wr       (txPUSH & !txFULL),
+      .in       ({dupTXABORT, dupTXBYTE}),
+      .out      ({txABORT, txDATA}),
+      .full     (txFULL),
+      .empty    (txFEMPTY)
+   );
+
+   always @(posedge clk)
+     begin
+        if (rst | !lineEN | txCLROVF)
+          txOVF <= 0;
+        else if (txPUSH & txFULL)
+          txOVF <= 1;
+     end
+
+   //
+   // RX FIFO
+   //
+
+   reg  [2:0] bitcnt;
+   reg  [7:0] rxSHIFT;
+   wire [7:0] rxOUT;
+   reg        rxSETTLE;
+   wire       rxAVAIL = !rxEMPTY & !rxSETTLE;
+   wire       rxPOP   = lineRISE & (bitcnt == 0) & rxAVAIL;
+   wire [7:0] rxNEXT  = rxAVAIL ? rxOUT : SYN;
+
+   always @(posedge clk)
+     begin
+        if (rst)
+          rxSETTLE <= 1;
+        else
+          rxSETTLE <= rxEMPTY | rxPOP;
+     end
+
+   FIFO #(
+      .SIZE     (1024),
+      .WIDTH    (8)
+   ) uRXFIFO (
+      .clk      (clk),
+      .rst      (rst),
+      .clr      (!lineEN),
+      .clken    (1'b1),
+      .rd       (rxPOP),
+      .wr       (rxPUSH & lineEN & !rxFULL),
+      .in       (rxDATA),
+      .out      (rxOUT),
+      .full     (rxFULL),
+      .empty    (rxEMPTY)
+   );
+
+   //
+   // Receive serializer (LSB first)
+   //
+
+   always @(posedge clk)
+     begin
+        if (rst | !lineEN)
+          begin
+             bitcnt  <= 0;
+             rxSHIFT <= 0;
+             lineRXD <= 1;
+          end
+        else if (lineRISE)
+          begin
+             if (bitcnt == 0)
+               begin
+                  lineRXD <= rxNEXT[0];
+                  rxSHIFT <= {1'b0, rxNEXT[7:1]};
+                  bitcnt  <= 7;
+               end
+             else
+               begin
+                  lineRXD <= rxSHIFT[0];
+                  rxSHIFT <= {1'b0, rxSHIFT[7:1]};
+                  bitcnt  <= bitcnt - 1'b1;
+               end
+          end
+     end
 
 endmodule

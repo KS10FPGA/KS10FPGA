@@ -69,7 +69,20 @@ module KMCMISC (
    // Microcode Decode
    //
 
-   wire kmcLDMISC = `kmcCRAM_OBUSS(kmcCRAM) == `kmcCRAM_OBUSS_UMISC;
+   //
+   // Only MOV instructions have a destination.  On a JMP, CRAM[10:8] is the
+   // branch condition, not a destination.
+   //
+
+   wire kmcSRCMOV = ((`kmcCRAM_SRC(kmcCRAM) == `kmcCRAM_SRC_MOV_IMMED) |
+                     (`kmcCRAM_SRC(kmcCRAM) == `kmcCRAM_SRC_MOV_IBUS ) |
+                     (`kmcCRAM_SRC(kmcCRAM) == `kmcCRAM_SRC_MOV_MEM  ) |
+                     (`kmcCRAM_SRC(kmcCRAM) == `kmcCRAM_SRC_MOV_BRG  ) |
+                     (`kmcCRAM_SRC(kmcCRAM) == `kmcCRAM_SRC_MOV_IBUSS));
+
+   wire kmcLDMISC = (kmcSRCMOV &
+                     (`kmcCRAM_DST(kmcCRAM)   == `kmcCRAM_DST_OBUSS) &
+                     (`kmcCRAM_OBUSS(kmcCRAM) == `kmcCRAM_OBUSS_UMISC));
 
    //
    // Bit 7: Interrupt Request Trigger (OUT)

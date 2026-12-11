@@ -252,6 +252,9 @@ module KMC11 (
    wire          kmcNPRO = `kmcNPRC_NPRO(kmcNPRC);      // NPR Direction
    wire          kmcBYTE = `kmcNPRC_BYTEXFER(kmcNPRC);  // NPR size
    wire  [17:16] kmcBAEI = `kmcNPRC_BAEI(kmcNPRC);      // BA[17:16] for DMA Reads
+   wire          kmcWRIO = (kmcBAEO[17:16] == 2'b11) & (kmcNPROA[15:13] == 3'b111); // NPR out to IO page
+   wire          kmcRDIO = (kmcBAEI[17:16] == 2'b11) & (kmcNPRIA[15:13] == 3'b111); // NPR in from IO page
+   wire          kmcRPWRD;                              // Read cycle of a Read/Pause/Write
 
    //
    // Scratch Pad Signals
@@ -335,6 +338,7 @@ module KMC11 (
       .kmcRAMCLKEN (kmcREGCLKEN),
       .kmcNPRO     (kmcNPRO),
       .kmcBYTE     (kmcBYTE),
+      .kmcNPRIIO   (kmcRDIO),
       .kmcMPBUSY   (kmcMPBUSY),
       .kmcNPRID    (kmcNPRID),
       .kmcNPROD    (kmcNPROD),
@@ -450,6 +454,9 @@ module KMC11 (
       .kmcMAR      (kmcMAR),
       .kmcALU      (kmcALU),
       .kmcMPBUSY   (kmcMPBUSY),
+      .kmcWRIO     (kmcWRIO),
+      .kmcDATAI    (kmcDATAI),
+      .kmcRPWRD    (kmcRPWRD),
       .kmcSETNXM   (kmcSETNXM),
       .kmcRPWD     (kmcRPWD),
       .kmcNPRC     (kmcNPRC)
@@ -533,16 +540,18 @@ module KMC11 (
 
    always_comb
      begin
-        if (kmcNPRO)
+        if (kmcRPWRD)
+          unibus.devADDRO = {kmcRDMEMFLAGS[35:22], 4'b0000, kmcBAEO[17:16], kmcNPROA[15:0]};
+        else if (kmcNPRO)
           begin
-             if ((kmcBAEO[17:16] == 2'b11) & (kmcNPROA[15:13] == 3'b111))
-               unibus.devADDRO = {kmcWRIOFLAGS[35:22],  kmcDEV,  kmcBAEO[17:16], kmcNPROA[15:0]};
+             if (kmcWRIO)
+               unibus.devADDRO = {kmcWRIOFLAGS[35:23], kmcBYTE, kmcDEV, kmcBAEO[17:16], kmcNPROA[15:0]};  // IOBYTE on a byte NPR
              else
                unibus.devADDRO = {kmcWRMEMFLAGS[35:22], 4'b0000, kmcBAEO[17:16], kmcNPROA[15:0]};
           end
         else
           begin
-             if ((kmcBAEI[17:16] == 2'b11) & (kmcNPRIA[15:13] == 3'b111))
+             if (kmcRDIO)
                unibus.devADDRO = {kmcRDIOFLAGS[35:22],  kmcDEV,  kmcBAEI[17:16], kmcNPRIA[15:0]};
              else
                unibus.devADDRO = {kmcRDMEMFLAGS[35:22], 4'b0000, kmcBAEI[17:16], kmcNPRIA[15:0]};
@@ -553,26 +562,25 @@ module KMC11 (
    // Generate Bus ACK
    //
 
-   assign unibus.devACKO = (!(unibus.devREQO & !kmcNPRO) & sel0WRITE |
-                            !(unibus.devREQO & !kmcNPRO) & sel2WRITE |
-                            !(unibus.devREQO & !kmcNPRO) & sel4WRITE |
-                            !(unibus.devREQO & !kmcNPRO) & sel6WRITE |
-                            !(unibus.devREQO &  kmcNPRO) & sel0READ  |
-                            !(unibus.devREQO &  kmcNPRO) & sel2READ  |
-                            !(unibus.devREQO &  kmcNPRO) & sel4READ  |
-                            !(unibus.devREQO &  kmcNPRO) & sel6READ  |
+   //
+   // Register accesses are always acknowledged.  A read while an NPR out is
+   // pending, or a write while an NPR in is pending, can only come from the
+   // CPU.  The UBA does one cycle at a time, so refusing it deadlocked the
+   // UBA (CPU access timeout, UBASR TMO) and the NPR (KMC NXM).  The bus mux
+   // below gives a register read priority over the NPR data; the UBA latches
+   // the NPR data when it accepts the NPR, in its idle state.
+   //
+
+   assign unibus.devACKO = (sel0WRITE | sel2WRITE | sel4WRITE | sel6WRITE |
+                            sel0READ  | sel2READ  | sel4READ  | sel6READ  |
                             vectREAD);
 
    //
-   //  The NPR gating above is for the KMC's IO NPRs to its own registers
-   //  (DSKMA Test.65 and Test.66).  It must not apply to the interrupt
-   //  vector cycle.  The KMC clears its interrupt on vectREAD (kmcIACK).
-   //  With an NPR out pending it did not acknowledge, so the interrupt was
-   //  lost and the CPU read a vector of zero.  With an NPR in pending it
-   //  acknowledged but drove the NPR data instead of the vector (see the
-   //  bus mux below).  Both halted TOPS-20 with an Illegal Interrupt
-   //  Instruction (vector 0 from UBA3).  The UBA only asks for the vector
-   //  in its idle state, so it never samples the NPR data at that time.
+   // The interrupt vector cycle is always acknowledged too.  The KMC clears
+   // its interrupt on vectREAD (kmcIACK); a vector cycle that was refused or
+   // answered with NPR data halted TOPS-20 with an Illegal Interrupt
+   // Instruction (vector 0 from UBA3).  The UBA only asks for the vector in
+   // its idle state, so it never samples the NPR data at that time.
    //
 
    //
@@ -589,24 +597,33 @@ module KMC11 (
    always_comb
      begin
         unibus.devDATAO = 0;
-        if (unibus.devREQO)
+        if (unibus.devREQO & (kmcCRAMOUT | !(sel0READ | sel2READ | sel4READ | sel6READ)))
           if (kmcCRAMOUT)
             unibus.devDATAO = {20'b0, kmcMNTINST};
           else
-`ifdef KMC_BROKE_RPW
-            case ({kmcBYTE, kmcNPROA[1:0]})
-              3'b000: unibus.devDATAO = {2'b0, kmcNPROD[15: 8], kmcNPROD[ 7: 0], 2'b0,  kmcRPWD[15: 8],  kmcRPWD[ 7: 0]};     // Even word
-              3'b001: unibus.devDATAO = {2'b0, kmcNPROD[15: 8], kmcNPROD[ 7: 0], 2'b0,  kmcRPWD[15: 8],  kmcRPWD[ 7: 0]};     // Even word
-              3'b010: unibus.devDATAO = {2'b0,  kmcRPWD[33:26],  kmcRPWD[25:18], 2'b0, kmcNPROD[15: 8], kmcNPROD[ 7: 0]};     // Odd  word
-              3'b011: unibus.devDATAO = {2'b0,  kmcRPWD[33:26],  kmcRPWD[25:18], 2'b0, kmcNPROD[15: 8], kmcNPROD[ 7: 0]};     // Odd  word
-              3'b100: unibus.devDATAO = {2'b0, kmcNPROD[15: 8], kmcNPROD[ 7: 0], 2'b0,  kmcRPWD[15: 8],  kmcRPWD[ 7: 0]};     // Even word, low  byte (not RPW)
-              3'b101: unibus.devDATAO = {2'b0, kmcNPROD[15: 8],  kmcRPWD[25:18], 2'b0,  kmcRPWD[15: 8],  kmcRPWD[ 7: 0]};     // Even word, high byte (RPW)
-              3'b110: unibus.devDATAO = {2'b0,  kmcRPWD[33:26],  kmcRPWD[25:18], 2'b0,  kmcRPWD[15: 8], kmcNPROD[ 7: 0]};     // Odd  word, low  byte (RPW)
-              3'b111: unibus.devDATAO = {2'b0,  kmcRPWD[33:26],  kmcRPWD[25:18], 2'b0, kmcNPROD[15: 8],  kmcRPWD[ 7: 0]};     // Odd  word, high byte (RPW)
-            endcase
-`else
-            unibus.devDATAO = {2'b0, kmcNPROD[15:0], 2'b0, kmcNPROD[15:0]};
-`endif
+            //
+            // NPR out data.  IO page registers take the word from either
+            // half.  A memory write merges the word or byte into the 36-bit
+            // word read by the Read/Pause/Write (kmcRPWD, see kmcnprc.sv).
+            // On a byte write the data for an odd byte is in NPROD[15:8].  A
+            // byte write to an even address writes the whole 16-bit word, as
+            // the KS10 UBA does (not a Read/Pause/Write; DSKMA Test.62).
+            // In CRAM OUT mode the NPR data (the maintenance instruction)
+            // wins over a register read (DSKMA Test.66 reads its own SEL4).
+            //
+            if (kmcWRIO)
+              unibus.devDATAO = {2'b0, kmcNPROD[15:0], 2'b0, kmcNPROD[15:0]};
+            else
+              case ({kmcBYTE, kmcNPROA[1:0]})
+                3'b000,
+                3'b001: unibus.devDATAO = {2'b0, kmcNPROD[15:0], kmcRPWD[17:0]};                   // Even word
+                3'b010,
+                3'b011: unibus.devDATAO = {kmcRPWD[35:18], 2'b0, kmcNPROD[15:0]};                  // Odd  word
+                3'b100: unibus.devDATAO = {2'b0, kmcNPROD[15:0], kmcRPWD[17:0]};                   // Even word, low  byte (whole word, DSKMA Test.62)
+                3'b101: unibus.devDATAO = {2'b0, kmcNPROD[15:8], kmcRPWD[25:18], kmcRPWD[17:0]};   // Even word, high byte
+                3'b110: unibus.devDATAO = {kmcRPWD[35:18], 2'b0, kmcRPWD[15: 8], kmcNPROD[ 7:0]};  // Odd  word, low  byte
+                3'b111: unibus.devDATAO = {kmcRPWD[35:18], 2'b0, kmcNPROD[15: 8], kmcRPWD[ 7:0]};  // Odd  word, high byte
+              endcase
         else
           begin
              if (sel0READ)
