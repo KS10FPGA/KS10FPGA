@@ -177,6 +177,11 @@ module KMCALU (
    //
    // Funny enough, this matches the microcode.
    //
+   // The subtracts are done the 74LS181 way, A + ~B + Cin, so the carry is
+   // set when there is NO borrow.  A-B-C expects this: COMIOP does 16-bit
+   // subtracts as A-B then A-B-C, and its line timers do A-1 and loop on
+   // carry until the count was zero.
+   //
    // Trace:
    //  M8206/D8/E62
    //  M8206/D8/E71
@@ -203,15 +208,15 @@ module KMCALU (
             `kmcCRAM_FUN_APLUSC: {kmcCY, kmcALU} <= {1'b0, kmcALUA}                    +  kmcALUC; // A+C
             `kmcCRAM_FUN_TWOA:   {kmcCY, kmcALU} <= {1'b0, kmcALUA} +  {1'b0, kmcALUA};            // A+A
             `kmcCRAM_FUN_TWOAC:  {kmcCY, kmcALU} <= {1'b0, kmcALUA} +  {1'b0, kmcALUA} +  kmcALUC; // A+A+C
-            `kmcCRAM_FUN_DECA:   {kmcCY, kmcALU} <= {1'b0, kmcALUA}                    -  1'b1;    // A-1
+            `kmcCRAM_FUN_DECA:   {kmcCY, kmcALU} <= {1'b0, kmcALUA} +  9'o377;                     // A-1
             `kmcCRAM_FUN_SELA:   {kmcCY, kmcALU} <= {1'b0, kmcALUA};                               // A
             `kmcCRAM_FUN_SELB:   {kmcCY, kmcALU} <= {1'b0, kmcALUB};                               // B
             `kmcCRAM_FUN_AORNB:  {kmcCY, kmcALU} <= {1'b0, kmcALUA  | ~kmcALUB};                   // A|~B
             `kmcCRAM_FUN_AANDB:  {kmcCY, kmcALU} <= {1'b0, kmcALUA  &  kmcALUB};                   // A&B
             `kmcCRAM_FUN_AORB:   {kmcCY, kmcALU} <= {1'b0, kmcALUA  |  kmcALUB};                   // A|B
             `kmcCRAM_FUN_AXORB:  {kmcCY, kmcALU} <= {1'b0, kmcALUA  ^  kmcALUB};                   // A^B
-            `kmcCRAM_FUN_SUB:    {kmcCY, kmcALU} <= {1'b0, kmcALUA} - {1'b0, kmcALUB};            // A-B
-            `kmcCRAM_FUN_SUBOC:  {kmcCY, kmcALU} <= {1'b0, kmcALUA} - {1'b0, kmcALUB}  - 1'b1;    // A-B-1
+            `kmcCRAM_FUN_SUB:    {kmcCY, kmcALU} <= {1'b0, kmcALUA} +  {1'b0, ~kmcALUB} + 1'b1;    // A-B
+            `kmcCRAM_FUN_SUBOC:  {kmcCY, kmcALU} <= {1'b0, kmcALUA} +  {1'b0, ~kmcALUB};           // A-B-1
           endcase
      end
 
@@ -243,8 +248,8 @@ module KMCALU (
      begin
         if (rst | kmcINIT)
           kmcALUZ <= 0;
-        else if (kmcSRCMOV)
-          kmcALUZ <= (kmcALU == 8'o377);
+        else if (kmcSRCMOV & kmcALUCLKEN)
+          kmcALUZ <= (kmcALU == 8'o377);   // Latch with the carry (see kmcclk.sv)
      end
 
 endmodule

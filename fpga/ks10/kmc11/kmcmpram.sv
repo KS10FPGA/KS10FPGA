@@ -83,6 +83,7 @@ module KMCMPRAM (
       input  wire         kmcRAMCLKEN,  // MPRAM clock enable
       input  wire         kmcNPRO,      // NPR Out transaction
       input  wire         kmcBYTE,      // NPR Byte transaction
+      input  wire         kmcNPRIIO,    // NPR in is from the IO page
       output wire         kmcMPBUSY,    // MPRAM busy
       output logic [15:0] kmcNPRID,     // NPR in data
       output logic [15:0] kmcNPROD,     // NPR out data
@@ -98,8 +99,19 @@ module KMCMPRAM (
    // Decode writes to MPRAM
    //
 
-   wire kmcDSTOBUS  = `kmcCRAM_DST(kmcCRAM) == `kmcCRAM_DST_OBUS;
-   wire kmcDSTOBUSS = `kmcCRAM_DST(kmcCRAM) == `kmcCRAM_DST_OBUSS;
+   //
+   // Only MOV instructions have a destination.  On a JMP, CRAM[10:8] is the
+   // branch condition, not a destination.
+   //
+
+   wire kmcSRCMOV = ((`kmcCRAM_SRC(kmcCRAM) == `kmcCRAM_SRC_MOV_IMMED) |
+                     (`kmcCRAM_SRC(kmcCRAM) == `kmcCRAM_SRC_MOV_IBUS ) |
+                     (`kmcCRAM_SRC(kmcCRAM) == `kmcCRAM_SRC_MOV_MEM  ) |
+                     (`kmcCRAM_SRC(kmcCRAM) == `kmcCRAM_SRC_MOV_BRG  ) |
+                     (`kmcCRAM_SRC(kmcCRAM) == `kmcCRAM_SRC_MOV_IBUSS));
+
+   wire kmcDSTOBUS  = kmcSRCMOV & (`kmcCRAM_DST(kmcCRAM) == `kmcCRAM_DST_OBUS);
+   wire kmcDSTOBUSS = kmcSRCMOV & (`kmcCRAM_DST(kmcCRAM) == `kmcCRAM_DST_OBUSS);
 
    assign kmcMPBUSY = ((kmcDSTOBUS  & kmcRAMCLKEN) |
                        (kmcDSTOBUSS & kmcRAMCLKEN));
@@ -113,22 +125,14 @@ module KMCMPRAM (
      begin
         if (rst)
           kmcNPRID[7:0] <= 0;
-`ifdef KMC_BROKE_RPW
+        //
+        // A Unibus read (DATI) always returns a whole 16-bit word.  A word
+        // from memory is in the left half of the 36-bit word for an even
+        // address and in the right half for an odd address.  A word from an
+        // IO page register is always in the right half.
+        //
         else if (devREQO & devACKI & !kmcNPRO)
-          case ({kmcBYTE, kmcNPRIA[1:0]})
-            3'b000: kmcNPRID[ 7: 0] <= kmcDATAI[25:18]; // Even word
-            3'b001: kmcNPRID[ 7: 0] <= kmcDATAI[25:18]; // Even word
-            3'b010: kmcNPRID[ 7: 0] <= kmcDATAI[ 7: 0]; // Odd  word
-            3'b011: kmcNPRID[ 7: 0] <= kmcDATAI[ 7: 0]; // Odd  word
-            3'b100: kmcNPRID[ 7: 0] <= kmcDATAI[25:18]; // Even word, low  byte
-            3'b101: ;                                   // Even word, high byte
-            3'b110: kmcNPRID[ 7: 0] <= kmcDATAI[ 7: 0]; // Odd  word, low  byte
-            3'b111: ;                                   // Odd  word, high byte
-          endcase
-`else
-        else if (devLOBYTE & devREQO & devACKI & !kmcNPRO)
-          kmcNPRID[7:0] <= kmcDATAI[7:0];
-`endif
+          kmcNPRID[ 7: 0] <= (kmcNPRIIO | kmcNPRIA[1]) ? kmcDATAI[ 7: 0] : kmcDATAI[25:18];
         else if (kmcRAMCLKEN & kmcDSTOBUS & (`kmcCRAM_OBUS(kmcCRAM) == `kmcCRAM_OBUS_NPRIDL))
           kmcNPRID[7:0] <= kmcALU;
      end
@@ -142,22 +146,8 @@ module KMCMPRAM (
      begin
         if (rst)
           kmcNPRID[15:8] <= 0;
-`ifdef KMC_BROKE_RPW
         else if (devREQO & devACKI & !kmcNPRO)
-          case ({kmcBYTE, kmcNPRIA[1:0]})
-            3'b000: kmcNPRID[15: 8] <= kmcDATAI[33:26]; // Even word
-            3'b001: kmcNPRID[15: 8] <= kmcDATAI[33:26]; // Even word
-            3'b010: kmcNPRID[15: 8] <= kmcDATAI[15: 8]; // Odd  word
-            3'b011: kmcNPRID[15: 8] <= kmcDATAI[15: 8]; // Odd  word
-            3'b100: ;                                   // Even word, low  byte
-            3'b101: kmcNPRID[15: 8] <= kmcDATAI[33:26]; // Even word, high byte
-            3'b110: ;                                   // Odd  word, low  byte
-            3'b111: kmcNPRID[15: 8] <= kmcDATAI[15: 8]; // Odd  word, high byte
-          endcase
-`else
-        else if (devHIBYTE & devREQO & devACKI & !kmcNPRO)
-          kmcNPRID[15:8] <= kmcDATAI[15:8];
-`endif
+          kmcNPRID[15: 8] <= (kmcNPRIIO | kmcNPRIA[1]) ? kmcDATAI[15: 8] : kmcDATAI[33:26];
         else if (kmcRAMCLKEN & kmcDSTOBUS & (`kmcCRAM_OBUS(kmcCRAM) == `kmcCRAM_OBUS_NPRIDH))
           kmcNPRID[15:8] <= kmcALU;
      end

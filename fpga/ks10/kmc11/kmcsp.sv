@@ -159,6 +159,13 @@ module KMCSP (
    // Read Scratch Pad Memory
    //
 
-   assign kmcSP = kmcSPDAT[kmcRDADDR];
+   //
+   // The read address is not registered: the PC is loaded one clock after
+   // the microword is latched, and a JMP can take its target from the
+   // scratch pad (A operand).  A registered address still selected the
+   // previous microword's register at that point.
+   //
+
+   assign kmcSP = kmcSPDAT[kmcSPADDR];
 
 endmodule

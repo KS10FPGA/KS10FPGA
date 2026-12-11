@@ -79,8 +79,12 @@ module KMCBRG (
           kmcBRG <= 0;
         else if (kmcLDBRG)
           kmcBRG <= kmcALU;
+        //
+        // Shift right: the BRG shifts one place and ALU bit 0 enters BRG
+        // bit 7.  COMIOP tests flag bits with 'MOV #0 -> BRGSHR'.
+        //
         else if (kmcSHBRG)
-          kmcBRG <= {kmcALU[0], kmcALU[7:1]};
+          kmcBRG <= {kmcALU[0], kmcBRG[7:1]};
      end
 
 endmodule

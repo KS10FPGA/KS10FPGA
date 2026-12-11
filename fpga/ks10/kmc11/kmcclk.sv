@@ -103,6 +103,16 @@ module KMCCLK (
    assign kmcMEMCLKEN  = state == kmcSTATE_ALU;
    assign kmcMISCCLKEN = state == kmcSTATE_ALU;
    assign kmcNPRCLKEN  = state == kmcSTATE_ALU;
-   assign kmcSPCLKEN   = state == kmcSTATE_DONE;
+   //
+   // The scratch pad is written on the same clock as the BRG, MAR, MEM and
+   // the carry flag.  The ALU is combinational: one clock later (DONE) it
+   // has been recomputed from the updated carry, BRG and MAR, so an SP write
+   // in DONE stored the wrong value (e.g. COMIOP "A+C -> SP12, MAR HI" put
+   // the new page in MAR but left SP12 unchanged; "MOV MEM -> SP, MAR++"
+   // stored the next byte).  The SP read is combinational, so the ALU still
+   // sees the old SP value until this clock.
+   //
+
+   assign kmcSPCLKEN   = state == kmcSTATE_ALU;
 
 endmodule
