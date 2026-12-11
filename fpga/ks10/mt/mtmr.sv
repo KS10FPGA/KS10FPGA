@@ -108,6 +108,8 @@ module MTMR (
           begin
              mrMC     <= 0;
              wrdly[0] <= 0;
+             wrdly[1] <= 0;
+             wrdly[2] <= 0;
           end
         else if (toggle)
           begin

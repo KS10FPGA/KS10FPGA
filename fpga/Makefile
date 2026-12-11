@@ -256,7 +256,7 @@ KS10_SIM := \
 #   (several may be given, e.g. SIM_DEFS="SIM_RHMON SIM_NOPCTRACE")
 #   STOP_ON_CTY=str     Stop when the CTY output ends with str (no spaces)
 #   DSRMB_DRIVE=n       Select the DSRMB drive (default 2)
-#   DSRMB_TEST=n     Select the DSRMB test (see testbench/test_dsrmb.vh)
+#   DSRMB_TEST=n        Select the DSRMB test (see testbench/test_dsrmb.vh)
 #
 
 ifdef DSRMB_TEST
@@ -617,7 +617,7 @@ DISKS := \
         $(UNIT4_DSK) \
         $(UNIT5_DSK) \
         $(UNIT6_DSK) \
-        $(UNIT7_DSK) \
+        $(UNIT7_DSK)
 
 #
 # Default Build Rule
@@ -1226,8 +1226,7 @@ clean_questa :
                dzstatus.txt \
                kmcstatus.txt \
                lpstatus.txt \
-               rhstatus.txt \
-               cty_out.txt \
+               rhstatus.txt
 
 #
 # Cleanup after iverilog

@@ -123,7 +123,6 @@ module KMCSP (
    //  M8206/D8/E97
    //
 
-   logic [3:0] kmcRDADDR;
    logic [7:0] kmcSPDAT[0:15];
 
    always_ff @(posedge clk)
@@ -151,14 +150,11 @@ module KMCSP (
           begin
              if (kmcWRSP & kmcSPCLKEN)
                kmcSPDAT[kmcSPADDR] <= kmcALU;
-             kmcRDADDR <= kmcSPADDR;
           end
      end
 
    //
    // Read Scratch Pad Memory
-   //
-
    //
    // The read address is not registered: the PC is loaded one clock after
    // the microword is latched, and a JMP can take its target from the

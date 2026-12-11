@@ -399,7 +399,7 @@ module CSL (
    logic [0:31] regRPCCR;       // 0x24: RP Console Control Register
    logic [0:31] regMTCCR;       // 0x28: MT Console Control Register
    logic [0:31] regDUPCCR;      // 0x2c: DUP11 Console Control Register
-   logic [0:31] regKMCCCR;      // 0x30: DUP11 Console Control Register
+   logic [0:31] regKMCCCR;      // 0x30: KMC11 Console Control Register
                                 // 0x34: DUP11 Line Bridge Register (see below)
                                 // 0x38: DUP11 Line Bridge TX Data (see below)
                                 // 0x3c: Spare

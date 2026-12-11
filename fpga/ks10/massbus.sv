@@ -137,7 +137,7 @@ interface massbus;
 `ifndef SYNTHESIS
       input  file,
 `endif
-      input  mbINIT  ,
+      input  mbINIT,
       output mbACLO,
       output mbREQO,
       input  mbACKI,

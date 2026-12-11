@@ -738,15 +738,15 @@ module DUPLINE (
    always @*
      begin
         case (lineSPEED)
-          4'd1   : div = FRQ / (2 *   19200);
-          4'd2   : div = FRQ / (2 *   38400);
-          4'd3   : div = FRQ / (2 *   56000);
-          4'd4   : div = FRQ / (2 *   64000);
-          4'd5   : div = FRQ / (2 *  128000);
-          4'd6   : div = FRQ / (2 *  256000);
-          4'd7   : div = FRQ / (2 *  500000);
-          4'd8   : div = FRQ / (2 * 1000000);
-          default: div = FRQ / (2 *    9600);
+          4'd1 : div = div'(FRQ / (2 *   19200));
+          4'd2 : div = div'(FRQ / (2 *   38400));
+          4'd3 : div = div'(FRQ / (2 *   56000));
+          4'd4 : div = div'(FRQ / (2 *   64000));
+          4'd5 : div = div'(FRQ / (2 *  128000));
+          4'd6 : div = div'(FRQ / (2 *  256000));
+          4'd7 : div = div'(FRQ / (2 *  500000));
+          4'd8 : div = div'(FRQ / (2 * 1000000));
+        default: div = div'(FRQ / (2 *    9600));
         endcase
      end
 
