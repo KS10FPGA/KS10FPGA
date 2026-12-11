@@ -181,6 +181,7 @@ module de10_ks10 (
    
    wire [ 7: 0] SD_CDI = {8{SD_CD}};            // SD Card Detect
    wire [ 7: 0] SD_WPI = {8{SD_WP}};            // Write Protect
+   wire [ 7: 0] rpxx_leds;                      // RP LEDs
    wire         reset_n;                        // Reset FIXME: routing?
 
    //
@@ -279,7 +280,7 @@ module de10_ks10 (
       .hdmi_vid_v                      (),                     // HDMI
 `endif
       // LEDS
-      .rpxx_leds                       (/*FIXME*/),            // RPXX LEDS
+      .rpxx_leds                       (rpxx_leds),            // RPXX LEDS
       // SD Card
       .sd_cd                           (SD_CDI),               // SD CD
       .sd_wp                           (SD_WPI),               // SD WP
@@ -313,10 +314,12 @@ module de10_ks10 (
     );
 
    //
-   // Not used.
+   // RP LEDs
+   //
+   // The console selects what they show.  See ks10.sv.
    //
 
-   assign RP_LEDS = {SD_CDI[3:0], SD_WPI[3:0]};
+   assign RP_LEDS = rpxx_leds;
 
    //
    // DZ assignments

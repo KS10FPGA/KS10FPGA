@@ -46,6 +46,7 @@
 //
 
 interface rpcslbus;
+   logic         rpLED;                 // LEDs show drive activity
    logic [ 7: 0] rpDPR;                 // Drive present
    logic [ 7: 0] rpMOL;                 // Media on-line
    logic [ 7: 0] rpWRL;                 // Write lock
@@ -56,6 +57,7 @@ interface rpcslbus;
    //
 
    modport csl (
+      output rpLED,                     // LEDs show drive activity
       output rpDPR,                     // Drive present
       output rpMOL,                     // Media on-line
       output rpWRL,                     // Write lock

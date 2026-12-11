@@ -5313,6 +5313,8 @@ static bool cmdRP_BOOT(int argc, char *argv[]) {
 
 static bool cmdRP_CONF(int argc, char *argv[]) {
 
+    const uint32_t rpccrLED = 0x80000000;       // LEDs show drive activity
+
     uint32_t rpccr = ks10_t::readRPCCR();
 
     static const char *usage =
@@ -5342,8 +5344,15 @@ static bool cmdRP_CONF(int argc, char *argv[]) {
         "                    This setting is reflected in the Write Lock bit in the\n"
         "                    Disk Drive Status Register (RPDS[WRL]) for the selected\n"
         "                    Disk Drive.\n"
-        "   [--unit=unit]    Disk Drive selection. This parameter must be provided.\n"
-        "                    See example below.\n"
+        "   [--unit=unit]    Disk Drive selection. This parameter must be provided\n"
+        "                    before the options above. See example below.\n"
+        "   [--leds={sd|activity}]\n"
+        "                    Select what the eight DE10-Nano LEDs show. The default\n"
+        "                    is \"sd\": the SD Card Detect switch (LED7-LED4) and the\n"
+        "                    Write Protect switch (LED3-LED0). With \"activity\",\n"
+        "                    each LED shows the activity of one Disk Drive (LED0 is\n"
+        "                    unit 0) and all of the LEDs are lit when there is no SD\n"
+        "                    Card. This option does not need a unit.\n"
         "\n"
         "Example:\n"
         "\n"
@@ -5363,7 +5372,8 @@ static bool cmdRP_CONF(int argc, char *argv[]) {
         {"online",  required_argument, 0, 0},   // 5
         {"wrl",     required_argument, 0, 0},   // 6
         {"wprot",   required_argument, 0, 0},   // 7
-        {0,         0,                 0, 0},   // 8
+        {"leds",    required_argument, 0, 0},   // 8
+        {0,         0,                 0, 0},   // 9
     };
 
     //
@@ -5384,7 +5394,9 @@ static bool cmdRP_CONF(int argc, char *argv[]) {
                    ((int)(rpccr >> ( 8 + i)) & 1) ? 'X' : ' ',
                    ((int)(rpccr >> ( 0 + i)) & 1) ? 'X' : ' ');
         }
-        printf("        +------+-------------+\n");
+        printf("        +------+-------------+\n"
+               "        LEDs show %s\n",
+               (rpccr & rpccrLED) ? "disk activity" : "SD Card switches");
         return true;
     }
 
@@ -5464,6 +5476,17 @@ static bool cmdRP_CONF(int argc, char *argv[]) {
                         rpccr &= ~(1 << unit);
                     } else if ((optarg[0] == 't') || (optarg[0] == '1')) {
                         rpccr |=  (1 << unit);
+                    } else {
+                        printf("rp: unrecognized option \'--%s=%s\'\n", options[index].name, optarg);
+                        return true;
+                    }
+                    break;
+                case 8:
+                    // conf leds switch
+                    if (strcasecmp(optarg, "sd") == 0) {
+                        rpccr &= ~rpccrLED;
+                    } else if (strcasecmp(optarg, "activity") == 0) {
+                        rpccr |=  rpccrLED;
                     } else {
                         printf("rp: unrecognized option \'--%s=%s\'\n", options[index].name, optarg);
                         return true;

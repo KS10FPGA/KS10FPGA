@@ -408,6 +408,7 @@ module KS10 (
 
    mtcslbus     mtCSLDATA();            // MT/CSL interface
    rpcslbus     rpCSLDATA();            // RP/CSL interface
+   wire [ 7: 0] rpLEDS;                 // RP drive activity
    brcslbus     brCSLDATA();            // BR/CSL interface
    trcslbus     trCSLDATA();            // TR/CSL interface
 
@@ -717,7 +718,7 @@ module KS10 (
    RP uRP (
       .massbus          (massbusRP),
       .rpCSLDATA        (rpCSLDATA),
-      .rpLEDS           (RP_LEDS),
+      .rpLEDS           (rpLEDS),
       // SD Card Interface
       .SD_MISO          (SD_MISO),
       .SD_MOSI          (SD_MOSI),
@@ -731,6 +732,7 @@ module KS10 (
    // IO Bridge #1, Device 1 is not implemented. Tie inputs
    //
 
+   assign rpLEDS                = 0;
    assign unibus[1][1].devINTRO = 0;
    assign unibus[1][1].devACLO  = 0;
    assign unibus[1][1].devREQO  = 0;
@@ -1407,6 +1409,17 @@ module KS10 (
    assign LED_PWR_N   = 0;
    assign LED_RESET_N = SW_RESET_N;
    assign LED_BOOT_N  = SW_BOOT_N;
+
+   //
+   // RP LEDs
+   //
+   // By default the LEDs show the SD Card Detect and Write Protect switches.
+   // When the console sets RPCCR[LED], each LED shows the activity of one
+   // disk drive (LED0 is drive 0) and all of the LEDs are lit when there is
+   // no SD Card (SD_CD is high).
+   //
+
+   assign RP_LEDS = rpCSLDATA.rpLED ? (rpLEDS | SD_CD) : {SD_CD[3:0], SD_WP[3:0]};
 
    //
    // External SD Array Interface
