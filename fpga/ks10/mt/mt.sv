@@ -109,7 +109,7 @@ module MT (
    logic [15: 0] mtER;                                  // Error Register
    logic [15: 0] mtMR;                                  // Maintenance Register
    logic [15: 0] mtTC;                                  // Tape Control Register
-   wire  [15: 0] mtCC = 0;                              // Character Check
+   logic [15: 0] mtCC;                                  // Character Check
 
    //
    // MTTC Decode
@@ -142,7 +142,6 @@ module MT (
    //
 
    logic         mtDRY;
-
    wire          mtWRCS1  =   mtWRITE & mtSEL & (mtREGSEL == mtREGCS1) &  mtDRY;
    wire          mtWRFC   =   mtWRITE & mtSEL & (mtREGSEL == mtREGFC ) &  mtDRY;
    wire          mtWRAS   =   mtWRITE & mtSEL & (mtREGSEL == mtREGAS );
@@ -380,6 +379,8 @@ module MT (
    wire mtSETOPI  = 0;                  // Operation Incomplete  (MTER[OPI]) : FIXME: Not implemented
    wire mtSETDTE  = 0;                  // Drive Timing Error    (MTER[DTE]) : FIXME: Not implemented
    logic mtSETFCE;                      // Frame Count Error     (MTER[FCE]) : from MTCTRL
+   wire mtSETCRC;                       // CRC Error             (MTER[CRC]) : from MTCTRL
+   wire mtSETVPE;                       // Vertical Parity Error (MTER[VPE]) : from MTCTRL
    wire mtSETDPAR = 0;                  // Data Bus Parity Error (MTER[DPAR]): Not testable with RH11.  See DSTUA TST67.
 
    //
@@ -438,6 +439,8 @@ module MT (
       .mtSETDTE    (mtSETDTE),
       .mtSETNEF    (mtSETNEF),
       .mtSETFCE    (mtSETFCE),
+      .mtSETCRC    (mtSETCRC),
+      .mtSETVPE    (mtSETVPE),
       .mtSETDPAR   (mtSETDPAR),
       .mtSETFMTE   (mtSETFMTE),
       .mtSETCPAR   (mtSETCPAR),
@@ -466,16 +469,34 @@ module MT (
    //
    // MT Maintenance Register (MTMR)
    //
+   // Massbus Init and Drive Clear reset everything except the SWC clock.  See
+   // TM03 Magnetic Tape Formatter User Guide Section 2.3.4.
+   //
+
+   wire          mtTOGMC;                               // Toggle MC (WRP0 and WRP4)
+   wire          mtFRMSTB;                              // Maintenance frame strobe
+   wire  [ 8: 0] mtFRMDAT;                              // Maintenance frame data plus parity
 
    MTMR MR (
       .clk         (clk),
       .rst         (rst),
+      .mtINIT      (mtINIT | mtFUN_DRVCLR),
       .mtDATAI     (mtDATAI),
-      .mtmrWRITE   (mtWRMR),
+      .mtWRMR      (mtWRMR),
       .mtGO        (mtGO),
       .mtMDF       (mtMDF),
+      .mtTOGMC     (mtTOGMC),
+      .mtFRMSTB    (mtFRMSTB),
+      .mtFRMDAT    (mtFRMDAT),
       .mtMR        (mtMR)
    );
+
+   wire mtWRP0  = `mtMR_MM(mtMR) & (`mtMR_MOP(mtMR) == `mtMROP_WRP0);
+   wire mtWRP1  = `mtMR_MM(mtMR) & (`mtMR_MOP(mtMR) == `mtMROP_WRP1);
+   wire mtWRP2  = `mtMR_MM(mtMR) & (`mtMR_MOP(mtMR) == `mtMROP_WRP2);
+   wire mtWRP3  = `mtMR_MM(mtMR) & (`mtMR_MOP(mtMR) == `mtMROP_WRP3);
+   wire mtWRP4  = `mtMR_MM(mtMR) & (`mtMR_MOP(mtMR) == `mtMROP_WRP4);
+   wire mtMMEOR = `mtMR_MM(mtMR) & (`mtMR_MOP(mtMR) == `mtMROP_MMEOR);
 
    //
    // MT Control State Machine
@@ -529,7 +550,19 @@ module MT (
       .mtMDF       (mtMDF),
       .mtSDWN      (mtSDWN),
       .mtINCFC     (mtINCFC),
-      .mtSETFCE    (mtSETFCE)
+      .mtSETFCE    (mtSETFCE),
+      .mtCC        (mtCC),
+      .mtTOGMC     (mtTOGMC),
+      .mtWRP0      (mtWRP0),
+      .mtWRP1      (mtWRP1),
+      .mtWRP2      (mtWRP2),
+      .mtWRP3      (mtWRP3),
+      .mtWRP4      (mtWRP4),
+      .mtMMEOR     (mtMMEOR),
+      .mtFRMSTB    (mtFRMSTB),
+      .mtFRMDAT    (mtFRMDAT),
+      .mtSETCRC    (mtSETCRC),
+      .mtSETVPE    (mtSETVPE)
    );
 
    //

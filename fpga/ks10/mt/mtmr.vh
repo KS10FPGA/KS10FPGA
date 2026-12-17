@@ -43,7 +43,7 @@
 //
 
 `define mtMR_MDF(reg)   (reg[15:7])     // Maintenance data field
-`define mtMR_BPICLK(reg)(reg[6])        // BPI CLock (15 KHz)
+`define mtMR_SWC(reg)   (reg[6])        // SWC CLock (15 KHz)
 `define mtMR_MC(reg)    (reg[5])        // Maintenance clock
 `define mtMR_MOP(reg)   (reg[4:1])      // Maintenance opcode
 `define mtMR_MM(reg)    (reg[0])        // Maintenance mode enable
@@ -64,5 +64,6 @@
 `define mtMROP_ITM12    (4'o11)         // Set Bit-5 of tape date in NRZI mode.
 `define mtMROP_MMEOR    (4'o12)         // Maintenance Mode end-of-record
 `define mtMROP_INCPRE   (4'o13)         // Invert Bit-1 of preamble and postamle in PE mode.
+`define mtMROP_WRP4     (4'o14)         // Data wrap, global, write CRC generator not clocked (WRP4)
 
 `endif

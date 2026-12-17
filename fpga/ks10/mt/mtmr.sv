@@ -43,43 +43,70 @@
 module MTMR (
       input  wire          clk,                 // Clock
       input  wire          rst,                 // Reset
+      input  wire          mtINIT,              // Massbus init or drive clear
       input  wire  [35: 0] mtDATAI,             // RH Data In
-      input  wire          mtmrWRITE,           // Write to MR
+      input  wire          mtWRMR,              // Write to MR
       input  wire          mtGO,                // GO
       input  wire  [ 8: 0] mtMDF,               // Maintenance data field
+      input  wire          mtTOGMC,             // Toggle MC (WRP0 and WRP4)
+      output wire          mtFRMSTB,            // Maintenance frame strobe (MC asserted)
+      output logic [ 8: 0] mtFRMDAT,            // Maintenance frame {data[7:0], parity}
       output logic [15: 0] mtMR                 // mtMR Output
    );
 
    //
-   // MTMR Maintenance Data Field (MDF)
+   // MTMR Maintenance frame
+   //
+   // The formatter read wrap-around (WRP3) takes tape frames from the
+   // Maintenance Data Field instead of from the slave.  The program writes
+   // each frame to MTMR twice.  The first write asserts MC and the second
+   // write negates it.  The frame is strobed once, when MC is asserted.
+   //
+   // MTMR[15:8] is the Frame Data and MTMR[7] is the Frame Parity.
+   //
+   // The write wrap-arounds (WRP1 and WRP2) use the same strobe to step the
+   // write data.  The program reads each frame from the Maintenance Data Field.
+   //
+   // The global write wrap-arounds (WRP0 and WRP4) run at the data rate.  The
+   // program doesn't write MTMR, so MTCTRL toggles MC when it presents a frame.
+   //
+   // See DSTUA TST14-TST27 ($WRP3 and $TOGMC) and TST30-TST45 ($WRP2
+   // and $WRP1).
    //
 
-   wire[8:0] mrMDF = mtMDF;
+   always_ff @(posedge clk)
+     begin
+        if (rst | mtINIT)
+          mtFRMDAT <= 0;
+        else if (mtWRMR)
+          mtFRMDAT <= `mtMR_MDF(mtDATAI);
+     end
 
    //
-   // MTMR BPI Clock (BPICLK)
-   //  DSTUA TST104 verifies that BPI Clock is 6250 Hz.
-   //  This is altered because the KS10 FPGA is faster than the original DEC KS10.
+   // MTMR SWC Clock (BPICLK)
+   //
+   // DSTUA TST104 verifies that BPI Clock is 6250 Hz.
+   // This is altered because the KS10 FPGA is faster than the original DEC KS10.
    //
 
-   logic             mrBPICLK;
-   logic      [10:0] mrBPIDIV;
-   localparam [10:0] mrBPINUM = 11'd1050;
+   logic             mrSWC;
+   logic      [10:0] mrSWCDIV;
+   localparam [10:0] mrSWCNUM = 11'd1050;
 
    always_ff @(posedge clk)
      begin
         if (rst)
           begin
-             mrBPICLK <= 0;
-             mrBPIDIV <= mrBPINUM;
+             mrSWC <= 0;
+             mrSWCDIV <= mrSWCNUM;
           end
-        else if (mrBPIDIV == 0)
+        else if (mrSWCDIV == 0)
           begin
-             mrBPICLK <= !mrBPICLK;
-             mrBPIDIV <=  mrBPINUM;
+             mrSWC <= !mrSWC;
+             mrSWCDIV <=  mrSWCNUM;
           end
         else
-          mrBPIDIV <= mrBPIDIV - 1'b1;
+          mrSWCDIV <= mrSWCDIV - 1'b1;
      end
 
    //
@@ -94,30 +121,29 @@ module MTMR (
    //  M8905/MR5/E34
    //  M8905/MR5/E35
    //
-
+   
    logic [3:0] mrMOP;
    logic       mrMC;
-   logic [2:0] wrdly;
-   wire        toggle = ((mtGO & wrdly[2] & !wrdly[1] & (mrMOP == `mtMROP_WRP1)) |
-                         (mtGO & wrdly[2] & !wrdly[1] & (mrMOP == `mtMROP_WRP2)) |
-                         (mtGO & wrdly[2] & !wrdly[1] & (mrMOP == `mtMROP_WRP3)));
+   logic [2:0] wrDLY;
+   wire        toggle = ((mtTOGMC                     & (mrMOP == `mtMROP_WRP0)) |
+                         (mtGO & wrDLY[2] & !wrDLY[1] & (mrMOP == `mtMROP_WRP1)) |
+                         (mtGO & wrDLY[2] & !wrDLY[1] & (mrMOP == `mtMROP_WRP2)) |
+                         (mtGO & wrDLY[2] & !wrDLY[1] & (mrMOP == `mtMROP_WRP3)) |
+                         (mtTOGMC                     & (mrMOP == `mtMROP_WRP4)));
 
    always_ff @(posedge clk)
      begin
-        if (rst)
+        if (rst | mtINIT)
           begin
-             mrMC     <= 0;
-             wrdly[0] <= 0;
-             wrdly[1] <= 0;
-             wrdly[2] <= 0;
+             mrMC  <= 0;
+             wrDLY <= 3'b0;
           end
-        else if (toggle)
+        else
           begin
-             mrMC <= !mrMC;
+             if (toggle)
+               mrMC <= !mrMC;
+             wrDLY[2:0] <= {wrDLY[1:0], mtWRMR};
           end
-        wrdly[0] <= mtmrWRITE;
-        wrdly[1] <= wrdly[0];
-        wrdly[2] <= wrdly[1];
      end
 
    //
@@ -130,12 +156,16 @@ module MTMR (
 
    always_ff @(posedge clk)
      begin
-        if (rst)
+        if (rst | mtINIT)
           mrMOP <= 0;
-        else if (mtmrWRITE)
+        else if (mtWRMR)
           mrMOP <= `mtMR_MOP(mtDATAI);
      end
 
+   assign mtFRMSTB = (((mrMOP == `mtMROP_WRP1) & toggle & !mrMC) |
+                      ((mrMOP == `mtMROP_WRP2) & toggle & !mrMC) |
+                      ((mrMOP == `mtMROP_WRP3) & toggle & !mrMC));
+   
    //
    // MTMR Maintenance Mode (MM)
    //
@@ -147,9 +177,9 @@ module MTMR (
 
    always_ff @(posedge clk)
      begin
-        if (rst)
+        if (rst | mtINIT)
           mrMM <= 0;
-        else if (mtmrWRITE)
+        else if (mtWRMR)
           mrMM <= `mtMR_MM(mtDATAI);
      end
 
@@ -157,6 +187,6 @@ module MTMR (
    // Build MR Register
    //
 
-   assign mtMR = {mrMDF, mrBPICLK, mrMC, mrMOP, mrMM};
+   assign mtMR = {mtMDF, mrSWC, mrMC, mrMOP, mrMM};
 
 endmodule

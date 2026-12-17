@@ -89,7 +89,19 @@ module MTCTRL (
       output logic [ 8: 0] mtMDF,               // Maintenance Data Field
       output logic         mtSDWN,              // Settle down
       output logic         mtINCFC,             // Increment frame counter
-      output wire          mtSETFCE             // Frame count error
+      output wire          mtSETFCE,            // Frame count error
+      output logic [15: 0] mtCC,                // Check character
+      output logic         mtTOGMC,             // Toggle maintenance clock (WRP0 and WRP4)
+      input  wire          mtWRP0,              // Global write wrap-around (WRP0)
+      input  wire          mtWRP1,              // Partial write wrap-around (WRP1)
+      input  wire          mtWRP2,              // Formatter write wrap-around (WRP2)
+      input  wire          mtWRP3,              // Formatter read wrap-around (WRP3)
+      input  wire          mtWRP4,              // Global write wrap-around (WRP4)
+      input  wire          mtMMEOR,             // Maintenance mode end-of-record
+      input  wire          mtFRMSTB,            // Maintenance frame strobe
+      input  wire  [ 8: 0] mtFRMDAT,            // Maintenance frame {data[7:0], parity}
+      output wire          mtSETCRC,            // CRC error
+      output wire          mtSETVPE             // Vertical parity error
    );
 
    //
@@ -159,6 +171,12 @@ module MTCTRL (
                     stateWRITE0    = 16,        // Write forward
                     stateWRITE1    = 17,        // Write forward
                     stateWRITE2    = 18,        // Write forward
+                    stateWRAP      = 19,        // Formatter read wrap-around
+                    stateWRAP0     = 20,        // Formatter read wrap-around, wait for a word
+                    stateWRAP1     = 21,        // Formatter read wrap-around, wait for NPR
+                    stateWWRAP     = 22,        // Write wrap-around
+                    stateWWRAP0    = 23,        // Write wrap-around, send frames
+                    stateWWRAP1    = 24,        // Write wrap-around, wait for NPR
                     stateDONE      = 31;        // Done
 
    //
@@ -177,6 +195,11 @@ module MTCTRL (
    logic [ 2: 0] cmdSS;
    logic [ 2: 0] cmdDEN;
    logic [ 3: 0] cmdFMT;
+   logic         cmdWRAP;               // Read in WRP3 maintenance mode
+   logic         cmdWWRAP;              // Write in WRP0, WRP1, WRP2 or WRP4 maintenance mode
+   logic         cmdWRP0;               // Write in WRP0 or WRP4 maintenance mode
+   logic         cmdWRP4;               // Write in WRP4 maintenance mode
+   logic         cmdWRP1;               // Write in WRP1 maintenance mode
 
    wire          opIDLE = (state == stateIDLE) | (state == stateINIT);
    wire [ 5: 1]  opFUN  = opIDLE ? mtFUN : cmdFUN;
@@ -228,6 +251,11 @@ module MTCTRL (
              cmdSS   <= 0;
              cmdDEN  <= 0;
              cmdFMT  <= 0;
+             cmdWRAP <= 0;
+             cmdWWRAP <= 0;
+             cmdWRP0 <= 0;
+             cmdWRP1 <= 0;
+             cmdWRP4 <= 0;
              mtPEND  <= 0;
              pendFUN <= 0;
              pendSS  <= 0;
@@ -240,6 +268,12 @@ module MTCTRL (
              cmdSS  <= mtPEND ? pendSS  : mtSS;
              cmdDEN <= mtPEND ? pendDEN : mtDEN;
              cmdFMT <= mtPEND ? pendFMT : mtFMT;
+             cmdWRAP <= mtWRP3 & (((mtPEND ? pendFUN : mtFUN) == `mtCS1_FUN_RDFWD) |
+                                  ((mtPEND ? pendFUN : mtFUN) == `mtCS1_FUN_RDREV));
+             cmdWWRAP <= (mtWRP0 | mtWRP1 | mtWRP2 | mtWRP4) & ((mtPEND ? pendFUN : mtFUN) == `mtCS1_FUN_WRFWD);
+             cmdWRP0 <= mtWRP0 | mtWRP4;
+             cmdWRP1 <= mtWRP1;
+             cmdWRP4 <= mtWRP4;
              mtPEND <= 0;
           end
         else if (mtINIT)
@@ -306,6 +340,13 @@ module MTCTRL (
    localparam [31:0] mtSDWNVAL = (0.0100000 * `CLKFRQ);   // Settle-down timer (10.0 ms)
 
    //
+   // Frame rate in WRP0 and WRP4.  This is the TU77 data rate: 125 inches per second.
+   //
+
+   localparam [10:0] mtFRMNRZ  = (0.0000100 * `CLKFRQ);   //  800 BPI ( 10 us per frame)
+   localparam [10:0] mtFRMPE   = (0.0000050 * `CLKFRQ);   // 1600 BPI (  5 us per frame)
+
+   //
    // Bit positions in mtDIR
    //
 
@@ -346,10 +387,452 @@ module MTCTRL (
      end
 
    //
+   // Formatter read wrap-around (WRP3)
+   //
+   //  A read in this maintenance mode takes its frames from MTMR
+   //  instead of from the tape.  The console is not involved: mtREADY stays
+   //  asserted, so the console never sees a command and the tape image does
+   //  not move.
+   //
+   //  Each frame increments the Frame Counter and is checked for parity.  Five
+   //  frames (CORDMP) or four frames (COMPAT) make a word, which is written to
+   //  memory with the same NPR cycle that a normal read uses.  Words are
+   //  discarded once the word count is zero.  The operation ends when the
+   //  program writes the maintenance mode end-of-record opcode (MMEOR) to
+   //  MTMR.  A partial word at the end of the record is not transferred.
+   //
+   //  The program writes MMEOR and then clears MTMR right after the last
+   //  frame, so MMEOR is latched until the last word has been transferred.
+   //
+   //  PE frames always have odd parity.
+   //
+   //  A read reverse gets the frames of each word last frame first, and the
+   //  words last word first.  The Bus Address decrements.
+   //
+   //  An NRZI read reverse checks the CRC at the end of the record.  The record
+   //  in MTMR has no CRC character, so this check always fails.  DSTUA TST26 and
+   //  TST27 require the CRC error.  There is no check when the read reverse is
+   //  looking for a bad track. See "NRZI error correction" below. The check
+   //  is not done on a read forward because it is triggered by the CRC character.
+   //  See TM03 Magnetic Tape Formatter Technical Manual Section 4.1.7.2.
+   //
+   //  See DSTUA TST14, TST17, TST20, TST22, TST23, TST25, TST26 and TST27.
+   //
+
+   logic [ 2: 0] wrapCNT;               // Frame in word
+   logic [31: 0] wrapSHF;               // Previous frames in this word
+   logic         wrapRDY;               // A word is ready to transfer
+   logic         wrapEOR;               // MMEOR has been seen
+
+   wire          wrapACT = (state == stateWRAP0) | (state == stateWRAP1);
+   wire          wrapFRM = wrapACT & mtFRMSTB;
+   wire          wrapEND = (wrapCNT == ((opFMT == `mtTC_FMT_COMPAT) ? 3'd3 : 3'd4));
+   wire          wrapODD = !mtEVPAR | (opDEN == `mtTC_DEN_1600);
+
+   wire          wrapREV = (opFUN == `mtCS1_FUN_RDREV);
+   wire          wrapFIN = (state == stateWRAP0) & !wrapRDY & wrapEOR;
+
+   wire          wrp4CRC;               // CRC error in WRP4
+   wire          wrp4VPE;               // Vertical parity error in WRP4
+   logic [ 1: 0] ecCYC;                 // NRZI error correction cycle
+
+   assign mtSETCRC = (wrapFIN & wrapREV & (opDEN != `mtTC_DEN_1600) & (ecCYC != 2)) | wrp4CRC;
+   assign mtSETVPE = (wrapFRM & ((^mtFRMDAT) != wrapODD)) | wrp4VPE;
+
+   always @(posedge clk)
+     begin
+        if (rst | mtINIT | mtDRVCLR | !wrapACT)
+          begin
+             wrapCNT <= 0;
+             wrapSHF <= 0;
+             wrapRDY <= 0;
+             wrapEOR <= 0;
+          end
+        else
+          begin
+             if (mtMMEOR)
+               wrapEOR <= 1;
+             if (wrapFRM)
+               begin
+                  wrapCNT <= wrapEND ? 3'd0 : wrapCNT + 1'b1;
+                  wrapSHF <= wrapREV ? {mtFRMDAT[8:1], wrapSHF[31:8]} :
+                                       {wrapSHF[23:0], mtFRMDAT[8:1]};
+               end
+             if (wrapFRM & wrapEND)
+               wrapRDY <= 1;
+             else if (state == stateWRAP0)
+               wrapRDY <= 0;
+          end
+     end
+
+   //
+   // Formatter write wrap-around (WRP2) and partial write wrap-around (WRP1)
+   //
+   //  A write forward in these maintenance modes puts its frames in the
+   //  Maintenance Data Field of MTMR instead of on the tape.  The program steps
+   //  the maintenance clock and reads each frame.  As with WRP3, the console is
+   //  not involved and nothing is written to the tape image.
+   //
+   //  Each word is read from memory with an NPR cycle as soon as the previous
+   //  word has been sent.  Each frame increments the Frame Counter.  Frames stop
+   //  when the Frame Count is zero, or when the Word Count is zero and the last
+   //  word has been sent.  The last frame then stays in MTMR.  The operation ends
+   //  when the program writes MMEOR.  WRP0 and WRP4 are different.
+   //  See below.
+   //
+   //  In NRZI mode, every maintenance clock cycle sends a frame.  The extra
+   //  cycles for the CRC and LRC characters do nothing.
+   //
+   //  In PE mode, WRP2 shows the data before it is phase encoded.  The first
+   //  cycle sends the first frame.  That frame stays there for the 84 cycles of
+   //  the preamble (an extra character, forty zeros and a one, with two cycles
+   //  each).  After that, two cycles send a frame.
+   //
+   //  In PE mode, WRP1 shows the data after it is phase encoded.  Each character
+   //  takes two cycles: the character, then its complement.  The record is:
+   //
+   //    - an extra character
+   //    - the preamble:  forty characters of zeros, one character of ones
+   //    - the data frames
+   //    - the postamble: one character of ones, forty characters of zeros
+   //
+   //  Only the data frames increment the Frame Counter.
+   //
+   //  The frames do not wait for ACCL.  DSTUA waits for ACCL to negate on a
+   //  TU45, but on a TU77 it starts the maintenance clock as soon as GO is set.
+   //  ACCL still negates after the normal delay.  See DSTUA SKIP16.
+   //
+   //  See DSTUA TST30, TST33, TST34 and TST36 (WRP2), and TST37, TST42, TST43
+   //  and TST45 (WRP1).
+   //
+
+   logic [35: 0] wwrpWRD;               // Word that is being sent
+   logic         wwrpVAL;               // wwrpWRD has frames to send
+   logic [ 2: 0] wwrpCNT;               // Frame in word
+   logic [ 6: 0] wwrpSKP;               // Clock cycles to skip before the next frame
+   logic         wwrpREQ;               // Clock cycle seen
+   logic         wwrpBEG;               // First frame has been sent
+   logic         wwrpEOR;               // MMEOR has been seen
+   logic [ 7: 0] wwrpDAT;               // Current frame
+
+   localparam [1:0] wpePRE  = 0,        // Extra character and preamble
+                    wpeDATA = 1,        // Data frames
+                    wpePOST = 2,        // Postamble
+                    wpeEND  = 3;        // Nothing more to send
+
+   logic [10: 0] wrp0TIM;               // WRP0: frame rate timer
+   logic [ 3: 0] wrp0CNT;               // WRP0: frames since MC toggled
+   logic [ 8: 0] wrp0CRC;               // WRP0: CRC of the frames in this record
+   logic [ 8: 0] wrp0GEN;               // WRP0: Write CRC generator
+
+   logic [ 1: 0] wpeSEQ;                // WRP1 PE: part of record
+   logic [ 6: 0] wpeCNT;                // WRP1 PE: cycle in preamble or postamble
+   logic         wpeCMP;                // WRP1 PE: complement of data frame is next
+
+   wire          wwrpACT = (state == stateWWRAP0) | (state == stateWWRAP1);
+   wire          wwrpEND = (wwrpCNT == ((opFMT == `mtTC_FMT_COMPAT) ? 3'd3 : 3'd4));
+   wire          wwrpODD = !mtEVPAR | (opDEN == `mtTC_DEN_1600);
+   wire          wwrpPE1 = cmdWRP1 & (opDEN == `mtTC_DEN_1600);
+   wire          wwrpRDY = wwrpVAL & !mtFCZ;                    // There is a frame to send
+   wire          wwrpDON = !wwrpRDY & (mtWCZ | mtFCZ);          // All frames have been sent
+   wire          wwrpSTP = (state == stateWWRAP0) & wwrpREQ & (wwrpRDY | wwrpDON |
+                                                               (wwrpPE1 & ((wpeSEQ != wpeDATA) | wpeCMP)));
+   wire          wwrpFRM = wwrpSTP & wwrpRDY & (wwrpPE1 ? ((wpeSEQ == wpeDATA) & !wpeCMP) : (wwrpSKP == 0));
+   wire          wrp0RUN = cmdWRP0 & wwrpACT & (mtACCLTIM == 0);
+   wire          wrp0STB = wrp0RUN & (wrp0TIM == 0);
+
+   //
+   // WRP1 PE: Characters that are not data frames, and the complements of the
+   // data frames.
+   //
+   //  The extra character is sent as a character of zeros.  DSTUA does not
+   //  check it.
+   //
+
+   wire          wpeSYM = wwrpSTP & wwrpPE1 & !wwrpFRM & (wpeSEQ != wpeEND);
+   logic [ 8: 0] wpeMDF;
+
+   always_comb
+     begin
+        case (wpeSEQ)
+          wpePRE:  wpeMDF = (wpeCNT == 82) ? 9'o777 : (wpeCNT == 83) ? 9'o000 : {9{wpeCNT[0]}};
+          wpeDATA: wpeMDF = wpeCMP ? ~mtMDF : 9'o777;
+          default: wpeMDF = (wpeCNT == 1) ? 9'o000 : {9{wpeCNT[0]}};
+        endcase
+     end
+
+   always @(posedge clk)
+     begin
+        if (rst | mtINIT | mtDRVCLR | !wwrpACT)
+          begin
+             wpeSEQ <= wpePRE;
+             wpeCNT <= 0;
+             wpeCMP <= 0;
+          end
+        else if (wwrpFRM & wwrpPE1)
+          wpeCMP <= 1;
+        else if (wpeSYM)
+          case (wpeSEQ)
+            wpePRE:
+              begin
+                 wpeCNT <= wpeCNT + 1'b1;
+                 if (wpeCNT == 83)
+                   wpeSEQ <= wpeDATA;
+              end
+            wpeDATA:
+              if (wpeCMP)
+                wpeCMP <= 0;
+              else
+                begin
+                   wpeSEQ <= wpePOST;           // Sends the first postamble character
+                   wpeCNT <= 1;
+                end
+            default:
+              begin
+                 wpeCNT <= wpeCNT + 1'b1;
+                 if (wpeCNT == 81)
+                   wpeSEQ <= wpeEND;
+              end
+          endcase
+     end
+
+   always_comb
+     begin
+        case (wwrpCNT)
+          0:       wwrpDAT = wwrpWRD[35:28];
+          1:       wwrpDAT = wwrpWRD[27:20];
+          2:       wwrpDAT = wwrpWRD[19:12];
+          3:       wwrpDAT = wwrpWRD[11: 4];
+          default: wwrpDAT = {4'b0, wwrpWRD[3:0]};
+        endcase
+     end
+
+   always @(posedge clk)
+     begin
+        if (rst | mtINIT | mtDRVCLR | !wwrpACT)
+          begin
+             wwrpWRD <= 0;
+             wwrpVAL <= 0;
+             wwrpCNT <= 0;
+             wwrpSKP <= 0;
+             wwrpREQ <= 0;
+             wwrpBEG <= 0;
+             wwrpEOR <= 0;
+          end
+        else
+          begin
+             if (mtMMEOR)
+               wwrpEOR <= 1;
+
+             // Hold the clock cycle while a word is being read from memory
+
+             if (cmdWRP0 ? wrp0STB : mtFRMSTB)
+               wwrpREQ <= 1;
+             else if (wwrpSTP)
+               wwrpREQ <= 0;
+
+             if ((state == stateWWRAP1) & mtACKI)
+               begin
+                  wwrpWRD <= mtDATAI;
+                  wwrpVAL <= 1;
+               end
+             else if (wwrpFRM)
+               begin
+                  wwrpCNT <= wwrpEND ? 3'd0 : wwrpCNT + 1'b1;
+                  wwrpVAL <= !wwrpEND;
+                  wwrpBEG <= 1;
+                  if ((opDEN == `mtTC_DEN_1600) & !cmdWRP0 & !cmdWRP1)
+                    wwrpSKP <= wwrpBEG ? 7'd1 : 7'd85;
+               end
+             else if (wwrpSTP & wwrpRDY & (wwrpSKP != 0))
+               wwrpSKP <= wwrpSKP - 1'b1;
+          end
+     end
+
+   //
+   // Global write wrap-arounds (WRP0 and WRP4)
+   //
+   //  The formatter runs at the data rate and the program just watches MTMR.
+   //  The frames are timed here.  The TM03 shows every ninth frame in the
+   //  Maintenance Data Field and toggles MC each time that it does.  The
+   //  operation ends by itself when all of the frames have been sent.
+   //
+   //  The first frame is sent after the acceleration delay of a tape that
+   //  isn't at BOT.  The program needs that time to get to the loop that reads
+   //  MTMR.  It reads MTMR a fixed number of times and the whole record must be
+   //  over by then, so the longer write delays are not used.
+   //
+   //  In NRZI the CRC generator sees every frame and the CRC character is left
+   //  in the Check Character Register (MTCC).  MTCC[8] is the parity bit and
+   //  MTCC[7:0] are the data bits.  MTCC is zero after a PE operation because
+   //  there are no dead tracks.
+   //
+   //  WRP4 does the same as WRP0, but the write CRC generator is not clocked.
+   //  It still holds the CRC of the last WRP0 record and that is the CRC
+   //  character that is sent.  The formatter sets a CRC error when the CRC of
+   //  the frames doesn't agree with it.  A Massbus INIT clears the generator,
+   //  but a drive clear doesn't.
+   //
+   //  The frames in WRP4 have the wrong parity.  The TM03 manuals don't say so,
+   //  but $WRP4 allows vertical parity errors and, unlike $WRP0, it doesn't check
+   //  the parity of the frames.  The error correction that TST70 tests can't work
+   //  otherwise: changing one data track would change the parity track too.
+   //
+   //  See DSTUA TST56, TST61, TST62 and TST64 ($WRP0, $GOCRC), TST65 and TST66
+   //  ($WRP4), and TST70.
+   //
+
+   wire          wrp0SHO = cmdWRP0 & wwrpFRM & (wrp0CNT == 8);
+   wire          wrp0DON = cmdWRP0 & wwrpSTP & wwrpDON;
+
+   //
+   // NRZI CRC generator.  Bit 8 is the parity bit.
+   //
+
+   function [8:0] crcshf(logic [8:0] d);
+      crcshf = {1'b0, d[8:1]} ^ (d[0] ? 9'o474 : 9'o000);
+   endfunction
+
+   //
+   // NRZI error correction
+   //
+   //  The formatter corrects one bad track in an NRZI record in three cycles:
+   //
+   //  1.  A forward pass gets a CRC error.  The Error Pattern Register (EPR)
+   //      is a second CRC register that only sees the vertical parity errors.
+   //
+   //  2.  A read reverse follows.  The EPR is shifted until it agrees with
+   //      the difference between the CRC of the frames and the CRC character.
+   //      The number of shifts is the bad track.  There is more than one bad
+   //      track when nine tries find nothing.  There is no CRC error in this
+   //      cycle.
+   //
+   //  3.  A forward pass follows.  The bad track is complemented in every frame
+   //      that has a vertical parity error.  If no track was found then nothing
+   //      is corrected and the pass gets a CRC error again.
+   //
+   //  A Massbus INIT or any other sequence of operations ends the correction.
+   //  A drive clear doesn't.
+   //
+   //  The EPR can't find the track when the errors cancel in the CRC.  This
+   //  happens when every frame is bad and the record is a multiple of 68 frames.
+   //
+   //  Only WRP4 starts this.  The console checks the records on a real tape
+   //  image.
+   //
+   //  See TM03 Magnetic Tape Formatter Technical Manual Section 4.2.8.3 and
+   //  DSTUA TST70.
+   //
+
+   logic [ 8: 0] wrp0EPR;               // Error pattern of this record
+   logic         wrp0BAD;               // Uncorrected vertical parity error in this record
+   logic [ 8: 0] ecEPR;                 // Error Pattern Register
+   logic [ 8: 0] ecSYN;                 // CRC difference
+   logic [ 8: 0] ecTRK;                 // Bad track.  Zero if there is none.
+   logic         ecFND;                 // Bad track has been found
+
+   wire          wrp4NRZ = cmdWRP4 & (opDEN != `mtTC_DEN_1600);
+   wire  [ 8: 0] wrp0SND = {(^wwrpDAT) ^ wwrpODD ^ wrp4NRZ, wwrpDAT};  // Frame that is sent
+   wire          wrp0VPE = ((^wrp0SND) != wwrpODD);                    // Vertical parity error
+   wire          wrp0FIX = wrp0VPE & (ecCYC == 3) & ecFND;             // Correct this frame
+   wire  [ 8: 0] wrp0RCV = wrp0SND ^ (wrp0FIX ? ecTRK : 9'b0);         // Frame that is received
+
+   always @(posedge clk)
+     begin
+        if (rst | mtINIT)
+          begin
+             ecCYC <= 0;
+             ecEPR <= 0;
+             ecSYN <= 0;
+             ecTRK <= 0;
+             ecFND <= 0;
+          end
+        else if (state == stateDECODE)
+          begin
+             if ((ecCYC == 1) & ((opFUN == `mtCS1_FUN_RDREV) | (opFUN == `mtCS1_FUN_SPCREV)))
+               begin
+                  ecCYC <= 2;
+                  ecTRK <= 9'o400;
+                  ecFND <= 0;
+               end
+             else if ((ecCYC == 2) & cmdWRP4 & cmdWWRAP)
+               ecCYC <= 3;
+             else
+               ecCYC <= 0;
+          end
+        else if (wrp4CRC & (ecCYC != 3))
+          begin
+             ecCYC <= 1;
+             ecEPR <= wrp0EPR;
+             ecSYN <= wrp0CRC ^ wrp0GEN;
+          end
+        else if ((ecCYC == 2) & !ecFND & (ecTRK != 0))
+          begin
+             if (ecEPR == ecSYN)
+               ecFND <= 1;
+             else
+               begin
+                  ecEPR <= crcshf(ecEPR);
+                  ecTRK <= ecTRK >> 1;
+               end
+          end
+     end
+
+
+   always @(posedge clk)
+     begin
+        if (rst | mtINIT | mtDRVCLR | !wwrpACT)
+          begin
+             wrp0TIM <= 0;
+             wrp0CNT <= 0;
+             wrp0CRC <= 0;
+             wrp0EPR <= 0;
+             wrp0BAD <= 0;
+             mtTOGMC <= 0;
+          end
+        else
+          begin
+             mtTOGMC <= wrp0SHO;
+             if (wrp0STB)
+               wrp0TIM <= (opDEN == `mtTC_DEN_1600) ? mtFRMPE - 1'b1 : mtFRMNRZ - 1'b1;
+             else if (wrp0RUN)
+               wrp0TIM <= wrp0TIM - 1'b1;
+             if (cmdWRP0 & wwrpFRM)
+               begin
+                  wrp0CNT <= (wrp0CNT == 8) ? 4'd0 : wrp0CNT + 1'b1;
+                  wrp0CRC <= crcshf(wrp0CRC ^ wrp0RCV);
+                  wrp0EPR <= crcshf(wrp0EPR ^ {wrp0VPE, 8'b0});
+                  wrp0BAD <= wrp0BAD | (wrp0VPE & !wrp0FIX);
+               end
+          end
+     end
+
+   always @(posedge clk)
+     begin
+        if (rst | mtINIT | mtDRVCLR | (state == stateDECODE))
+          mtCC <= 0;
+        else if (wrp0DON & (opDEN != `mtTC_DEN_1600))
+          mtCC <= {7'b0, (cmdWRP4 ? wrp0GEN : wrp0CRC) ^ 9'o727};
+     end
+
+   always @(posedge clk)
+     begin
+        if (rst | mtINIT)
+          wrp0GEN <= 0;
+        else if (wrp0DON & !cmdWRP4 & (opDEN != `mtTC_DEN_1600))
+          wrp0GEN <= wrp0CRC;
+     end
+
+   assign wrp4CRC = wrp0DON & wrp4NRZ & (wrp0CRC != wrp0GEN);
+   assign wrp4VPE = wrp0DON & wrp4NRZ & wrp0BAD;
+
+   //
    // mtDIR[INCFC] - Increment Frame Count
    //
    //  The console software sets this bit to increment the Frame Counter
    //  The FPGA resets this bit after reading.
+   //
+   //  The formatter wrap-arounds also increment the Frame Counter.
    //
 
    always @(posedge clk)
@@ -357,7 +840,7 @@ module MTCTRL (
         if (rst | mtINIT)
           mtINCFC <= 0;
         else
-          mtINCFC <= mtWRHI & mtWSTRB[3] & mtCSLDATAI[bINCFC];
+          mtINCFC <= (mtWRHI & mtWSTRB[3] & mtCSLDATAI[bINCFC]) | wrapFRM | wwrpFRM;
      end
 
    //
@@ -556,6 +1039,12 @@ module MTCTRL (
      begin
         if (rst)
           mtDATAO <= 0;
+        else if (wrapFRM & wrapEND & wrapREV)
+          mtDATAO <= {mtFRMDAT[8:1], wrapSHF[31:8],
+                      (opFMT == `mtTC_FMT_COMPAT) ? 4'b0 : wrapSHF[3:0]};
+        else if (wrapFRM & wrapEND)
+          mtDATAO <= (opFMT == `mtTC_FMT_COMPAT) ? {wrapSHF[23:0], mtFRMDAT[8:1], 4'b0} :
+                                                   {wrapSHF[31:0], mtFRMDAT[4:1]};
         else
           begin
              if (mtWRHI & mtWSTRB[0] & !rewDONE)
@@ -920,10 +1409,10 @@ module MTCTRL (
                       default:
                         begin
                            mtDRY     <= 0;
-                           state     <= stateACCL;
+                           state     <= cmdWWRAP ? stateWWRAP : stateACCL;
                            case (opFUN)
                              `mtCS1_FUN_WRFWD:
-                               mtACCLTIM <= opBOT ? mtACCLWRB : mtACCLVAL;
+                               mtACCLTIM <= cmdWRP0 ? mtACCLRD : opBOT ? mtACCLWRB : mtACCLVAL;
                              `mtCS1_FUN_RDFWD,
                              `mtCS1_FUN_WRCHKFWD:
                                mtACCLTIM <= opBOT ? mtACCLRDB : mtACCLRD;
@@ -960,7 +1449,7 @@ module MTCTRL (
                         `mtCS1_FUN_RDFWD,
                         `mtCS1_FUN_RDREV:
                           begin
-                             state <= stateREAD;
+                             state <= cmdWRAP ? stateWRAP : stateREAD;
                           end
                         default:
                           begin
@@ -1157,6 +1646,128 @@ module MTCTRL (
                       mtINCBA <= (opFUN == `mtCS1_FUN_RDFWD);
                       mtINCWC <= 1;
                       state   <= stateREAD0;
+                   end
+
+               //
+               // stateWRAP
+               //  Formatter read wrap-around (WRP3)
+               //
+
+               stateWRAP:
+                 begin
+                    mtNPRO <= 1;
+                    mtMDF  <= 0;
+                    mtFWD  <= !wrapREV;
+                    state  <= stateWRAP0;
+                 end
+
+               //
+               // stateWRAP0
+               //  Wait for a word from MTMR or for the end-of-record.
+               //
+               //  This is a loop destination
+               //
+
+               stateWRAP0:
+                 begin
+                    mtDECBA <= 0;
+                    mtINCBA <= 0;
+                    mtINCWC <= 0;
+                    if (wrapRDY)
+                      begin
+                         if (!mtWCZ)
+                           begin
+                              mtREQO <= 1;
+                              state  <= stateWRAP1;
+                           end
+                      end
+                    else if (wrapFIN)
+                      state <= stateDONE;
+                 end
+
+               //
+               // stateWRAP1
+               //
+               //  Wait for NPR ACK.
+               //  Modify the Base Address Register and increment the Word
+               //  Count Register.
+               //  Loop
+               //
+
+               stateWRAP1:
+                 if (mtACKI)
+                   begin
+                      mtREQO  <= 0;
+                      mtDECBA <= wrapREV;
+                      mtINCBA <= !wrapREV;
+                      mtINCWC <= 1;
+                      state   <= stateWRAP0;
+                   end
+
+               //
+               // stateWWRAP
+               //  Formatter (WRP2), partial (WRP1) and global (WRP0 and
+               //  WRP4) write wrap-around
+               //
+
+               stateWWRAP:
+                 begin
+                    mtNPRO <= 0;
+                    mtMDF  <= 0;
+                    mtFWD  <= 1;
+                    state  <= stateWWRAP0;
+                 end
+
+               //
+               // stateWWRAP0
+               //  Send frames to MTMR.  Start an NPR cycle to read the next word
+               //  from memory when one is needed.
+               //
+               //  This is a loop destination
+               //
+
+               stateWWRAP0:
+                 begin
+                    mtINCBA <= 0;
+                    mtINCWC <= 0;
+                    if (mtACCLTIM == 0)
+                      mtACCL <= 0;
+                    else
+                      mtACCLTIM <= mtACCLTIM - 1'b1;
+                    if (wwrpFRM & cmdWRP0)
+                      begin
+                         if (wrp0SHO)
+                           mtMDF <= {wrp0RCV[7:0], wrp0RCV[8]};
+                      end
+                    else if (wwrpFRM)
+                      mtMDF <= {wwrpDAT, (^wwrpDAT) ^ wwrpODD};
+                    else if (wpeSYM)
+                      mtMDF <= wpeMDF;
+                    else if (wwrpEOR | wrp0DON)
+                      state <= stateDONE;
+                    else if (!wwrpVAL & !mtWCZ & !mtFCZ)
+                      begin
+                         mtREQO <= 1;
+                         state  <= stateWWRAP1;
+                      end
+                 end
+
+               //
+               // stateWWRAP1
+               //
+               //  Wait for NPR ACK.
+               //  Increment the Base Address Register and the Word Count
+               //  Register.
+               //  Loop
+               //
+
+               stateWWRAP1:
+                 if (mtACKI)
+                   begin
+                      mtREQO  <= 0;
+                      mtINCBA <= 1;
+                      mtINCWC <= 1;
+                      state   <= stateWWRAP0;
                    end
 
                //

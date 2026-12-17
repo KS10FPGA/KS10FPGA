@@ -49,6 +49,8 @@ module MTER (
       input  wire          mtSETDTE,            // Drive timing error
       input  wire          mtSETNEF,            // Non-executable function
       input  wire          mtSETFCE,            // Frame counter error
+      input  wire          mtSETCRC,            // CRC error
+      input  wire          mtSETVPE,            // Vertical parity error
       input  wire          mtSETDPAR,           // Data bus parity error
       input  wire          mtSETFMTE,           // Format error
       input  wire          mtSETCPAR,           // Control Bus Parity error
@@ -64,8 +66,19 @@ module MTER (
    // Trace:
    //  M8909/MBI10/E58
    //
+   // Only set by the formatter read wrap-around.  The tape image does not
+   // store CRC characters.
+   //
 
-   wire erCORCRC = 0;
+   logic erCORCRC;
+
+   always_ff @(posedge clk)
+     begin
+        if (rst | mtINIT)
+          erCORCRC <= 0;
+        else if (mtSETCRC)
+          erCORCRC <= 1;
+     end
 
    //
    // Drive timing error (erUNS)
@@ -193,8 +206,19 @@ module MTER (
    //  M8909/MBI9/E75
    //  M8909/MBI9/E82
    //
+   // Only set by the formatter read wrap-around.  The tape image does not
+   // store parity.
+   //
 
-   wire erINCVPE = 0;
+   logic erINCVPE;
+
+   always_ff @(posedge clk)
+     begin
+        if (rst | mtINIT)
+          erINCVPE <= 0;
+        else if (mtSETVPE)
+          erINCVPE <= 1;
+     end
 
    //
    // Data Bus Parity Error (erDPAR)
