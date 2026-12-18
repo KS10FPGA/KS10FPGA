@@ -1211,6 +1211,7 @@ module MTCTRL (
 
    logic         mtFWD;                 // Direction of last motion
    logic         mtSTB;                 // Strobe out
+   logic         wrLAST;                // No more words to write
    logic [35: 0] mtDIRD;                // Data from tape controller to console processor
    logic [15: 0] mtRDCNT;               // Read counter
    logic [15: 0] mtWRCNT;               // Write counter
@@ -1230,6 +1231,7 @@ module MTCTRL (
              mtDRY     <= 1;
              mtWCE     <= 0;
              mtSTB     <= 0;
+             wrLAST    <= 0;
              mtMDF     <= 0;
              mtDIRD    <= 0;
              mtREQO    <= 0;
@@ -1422,9 +1424,14 @@ module MTCTRL (
                           begin
                              mtGO  <= 1;
                              mtDRY <= 0;
+                             //
+                             // A command that only makes a maintenance error
+                             // doesn't move the tape, so it doesn't wait for
+                             // settle down.  DSTUA TST155 allows 10 ms.
+                             //
                              if (mtWRL)
                                state <= stateDONE;
-                             else if (mtSDWN & !mtFWD)
+                             else if (mtSDWN & !mtFWD & !cmdMERR)
                                state <= stateSDWN;
                              else
                                state <= stateDECODE;
@@ -1736,6 +1743,7 @@ module MTCTRL (
                          mtREQO <= 0;
                          mtSTB  <= 1;
                          mtDIRD <= wrDATA;      // endian swap here
+                         wrLAST <= mtWCZ | mtFCZ;
                          // The NPR after the last word only tells the software
                          // that the transfer is done.  It is not written to tape.
                          if (!mtWCZ & !mtFCZ)
@@ -1749,10 +1757,22 @@ module MTCTRL (
                //
                //  Wait for software to negate mtSTB
                //
+               //  After the last word, only READY ends the write.  The
+               //  software writes BOT and EOT to mtDIR before it writes READY.
+               //  Those writes have STB negated but they don't ask for another
+               //  word.  If they started another NPR, READY could arrive during
+               //  it and this state would wait for STB forever.
+               //
 
                stateWRITE2:
                  begin
-                    if (mtWRHI & mtWSTRB[3] & !mtCSLDATAI[bSTB] & !rewDONE)
+                    if (mtREADY)
+                      begin
+                         mtSTB  <= 0;
+                         mtDIRD <= 0;
+                         state  <= stateWRITE0;
+                      end
+                    else if (!wrLAST & mtWRHI & mtWSTRB[3] & !mtCSLDATAI[bSTB] & !rewDONE)
                       begin
                          mtSTB   <= 0;
                          mtDIRD  <= 0;
