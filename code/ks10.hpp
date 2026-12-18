@@ -356,7 +356,8 @@ class ks10_t {
         //!
 
         enum mtdir_bits_t : uint64_t {
-            mtDIR_READ   = 0x8000000000000000ULL,       //!< MT function is a read operation
+            mtDIR_READ   = 0x8000000000000000ULL,       //!< MT function is a read operation (read only)
+            mtDIR_INCFCW = 0x8000000000000000ULL,       //!< MT increment frame count by one word (write only)
             mtDIR_STB    = 0x4000000000000000ULL,       //!< MT data strobe
             mtDIR_REWDONE= 0x2000000000000000ULL,       //!< MT slave mtDIR[SS] reached BOT (write only)
             mtDIR_READY  = 0x1000000000000000ULL,       //!< MT data is ready

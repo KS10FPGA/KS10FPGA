@@ -93,7 +93,7 @@
 static const uint64_t     c_minWait   =    10;  // Minimum wait for the Word Counter
 static const unsigned int c_readGap   =  3450;  // Inter-record gap after ACCL negates
 static const unsigned int c_readStop  =   500;  // Last frame to SDWN on a read
-static const unsigned int c_writeStop =  1940;  // Last frame to SDWN on a write
+static const unsigned int c_writeStop =  2200;  // Last frame to SDWN on a write
 static const unsigned int c_eraseTime = 31500;  // Erase, less ACCL
 static const unsigned int c_writeTM   = 32800;  // Write Tape Mark, less ACCL
 
@@ -174,10 +174,13 @@ inline float tape_t::usecPerFrame(uint8_t density) {
 //!    Recording density
 //!
 
-inline void tape_t::waitFrames(uint64_t start, unsigned int frames, uint8_t density) {
+inline void tape_t::waitFrames(uint64_t start, unsigned int frames, uint8_t density, bool minWait) {
     uint64_t now    = nowUsec();
     uint64_t target = start + (uint64_t)((float)frames * usecPerFrame(density));
 
+    if (!minWait && (target <= now)) {
+        return;
+    }
     if (target < now + c_minWait) {
         target = now + c_minWait;
     }
@@ -953,10 +956,10 @@ void tape_t::writeForward(uint64_t mtDIR) {
 
             //
             // Check the Frame Counter and Word Counter. If the either is zero,
-            // we are done.
+            // we are done.  The FPGA holds them while STB is asserted, so the
+            // read above has them.
             //
 
-            mtDIR = ks10_t::readMTDIR();
             if (isFCZ(mtDIR) || isWCZ(mtDIR)) {
                 DEBUG_WRFWD("TAPE: Unit %d: Write Forward. %s Count is zero.\n", unit, isWCZ(mtDIR) ? "Word" : "Frame");
                 break;
@@ -976,10 +979,13 @@ void tape_t::writeForward(uint64_t mtDIR) {
                 start = nowUsec();
             }
 
-            for (int i = 0; i < bpw; i++) {
-                ks10_t::writeMTDIR(ks10_t::mtDIR_INCFC | ks10_t::mtDIR_STB);
-                length += 1;
-            }
+            //
+            // The FPGA increments the Frame Counter once per frame
+            // (mtDIR[INCFCW]).  At 1600 BPI a word lasts only 25 us.
+            //
+
+            ks10_t::writeMTDIR(ks10_t::mtDIR_INCFCW | ks10_t::mtDIR_STB);
+            length += bpw;
 
             //
             // Read the data from the tape controller
@@ -991,10 +997,11 @@ void tape_t::writeForward(uint64_t mtDIR) {
 //          printf("Unit %d: %06o %06o: pos=%ld\n", unit, ks10_t::lh(data), ks10_t::rh(data), ftell(fp)-bpw);
 
             //
-            // The next word is released at the speed of the tape.
+            // The next word is released at the speed of the tape.  Nothing
+            // has to finish before the next word, so there is no minimum wait.
             //
 
-            waitFrames(start, length, density);
+            waitFrames(start, length, density, false);
             ks10_t::writeMTDIR(0);
             lastWord = nowUsec();
 
@@ -1036,14 +1043,6 @@ void tape_t::writeForward(uint64_t mtDIR) {
     }
 
     //
-    // Wait for the tape to pass the end of the record
-    //
-
-    if (!aborted) {
-        usleep(c_writeStop);
-    }
-
-    //
     // Update status
     //
 
@@ -1079,6 +1078,23 @@ void tape_t::writeForward(uint64_t mtDIR) {
     DEBUG_HEADER("TAPE: Unit %d: Header was %d (0x%08x), (pos=%ld)\n", unit, length, length, ftell(fp) - sizeof(length));
 
     fseek(fp, footPos, SEEK_SET);
+
+    //
+    // The tape stops a fixed time after the last word.  The file update above
+    // is done inside that time, so a slow file update does not lengthen it.
+    // Sleep until shortly before the deadline, then spin for accuracy.
+    //
+
+    if (!aborted) {
+        uint64_t deadline = lastWord + c_writeStop;
+        uint64_t now = nowUsec();
+        if (now + 150 < deadline) {
+            usleep(deadline - now - 150);
+        }
+        while (nowUsec() < deadline) {
+            ;
+        }
+    }
 
     DEBUG_WRFWD("TAPE: Unit %d: Write Forward Done. Pos = %ld. Length = %d\n", unit, ftell(fp), length);
 }

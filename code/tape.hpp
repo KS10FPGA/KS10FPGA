@@ -283,7 +283,7 @@ class tape_t {
         int  writeData(ks10_t::data_t, uint8_t format);
         float usecPerFrame(uint8_t density);
         void waitReadWrite(uint8_t density, unsigned int bytes);
-        void waitFrames(uint64_t start, unsigned int frames, uint8_t density);
+        void waitFrames(uint64_t start, unsigned int frames, uint8_t density, bool minWait = true);
         void waitRewind(uint8_t density, unsigned int bytes);
 
     public:
