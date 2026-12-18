@@ -45,6 +45,7 @@
 // RPCCR bits
 //
 
+`define rpccrLED(reg) (reg[0])      // LED select (0=SD switches, 1=activity)
 `define rpccrDPR(reg) (reg[ 8:15])  // Drive Present
 `define rpccrMOL(reg) (reg[16:23])  // Media On-line
 `define rpccrWRL(reg) (reg[24:31])  // Write Locked

@@ -59,7 +59,7 @@ module RP (
       output logic         SD_MOSI,                     // SD Data Out
       output logic         SD_SCLK,                     // SD Clock
       output logic         SD_SS_N,                     // SD Slave Select
-      output logic [ 0: 7] rpLEDS                       // Status LEDS
+      output logic [ 7: 0] rpLEDS                       // Drive activity LEDs
    );
 
    //

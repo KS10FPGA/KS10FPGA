@@ -742,6 +742,7 @@ module CSL (
    // RP Outputs
    //
 
+   assign rpDATA.rpLED = `rpccrLED(regRPCCR);
    assign rpDATA.rpDPR = `rpccrDPR(regRPCCR);
    assign rpDATA.rpMOL = `rpccrMOL(regRPCCR);
    assign rpDATA.rpWRL = `rpccrWRL(regRPCCR);
