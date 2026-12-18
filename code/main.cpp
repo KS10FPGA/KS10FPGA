@@ -216,7 +216,7 @@ int main(int argc, char *argv[]) {
 
     printf("%s%s"
            "KS10: Console started.\n"
-           "KS10: Copyright 2012-2022 (c) Rob Doyle.  All rights reserved.\n",
+           "KS10: Copyright 2012-2026 (c) Rob Doyle.  All rights reserved.\n",
            vt100_hom, vt100_cls);
 
     //
