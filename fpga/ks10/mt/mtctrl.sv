@@ -71,6 +71,7 @@ module MTCTRL (
       input  wire  [ 2: 0] mtDEN,               // Density
       input  wire  [ 3: 0] mtFMT,               // Format
       input  wire          mtEVPAR,             // Even parity
+      input  wire          mtEAODTE,            // Enable abort on data transfer error
       input  wire  [ 5: 1] mtFUN,               // Function
       input  wire          mtFUNGO,             // GO bit
       input  wire  [ 2: 0] mtSS,                // Slave Select
@@ -97,11 +98,17 @@ module MTCTRL (
       input  wire          mtWRP2,              // Formatter write wrap-around (WRP2)
       input  wire          mtWRP3,              // Formatter read wrap-around (WRP3)
       input  wire          mtWRP4,              // Global write wrap-around (WRP4)
+      input  wire          mtCROCC,             // Cripple reception of OCC
+      input  wire          mtILCC1,             // Illegal check character, one dead track
+      input  wire          mtITM12,             // Illegal tape mark, two dead tracks
       input  wire          mtMMEOR,             // Maintenance mode end-of-record
       input  wire          mtFRMSTB,            // Maintenance frame strobe
       input  wire  [ 8: 0] mtFRMDAT,            // Maintenance frame {data[7:0], parity}
       output wire          mtSETCRC,            // CRC error
-      output wire          mtSETVPE             // Vertical parity error
+      output wire          mtSETVPE,            // Vertical parity error
+      output wire          mtSETDTE,            // Drive timing error
+      output wire          mtSETCSIMT,          // Correctable skew or illegal tape mark
+      output wire          mtSETPEFLRC          // PE format error or LRC error
    );
 
    //
@@ -148,6 +155,20 @@ module MTCTRL (
    endfunction
 
    //
+   // A frame of zeros with even parity would have no ones at all, which can't be
+   // read back from an NRZI tape.  The formatter sets a data bit and the parity
+   // bit instead.  The frame reads as 020 (octal).  See DSTUA TST163.
+   //
+
+   function [35:0] evzero(logic [35:0] d);
+      evzero[35:28] = (d[35:28] == 0) ? 8'o020 : d[35:28];
+      evzero[27:20] = (d[27:20] == 0) ? 8'o020 : d[27:20];
+      evzero[19:12] = (d[19:12] == 0) ? 8'o020 : d[19:12];
+      evzero[11: 4] = (d[11: 4] == 0) ? 8'o020 : d[11: 4];
+      evzero[ 3: 0] = d[3:0];
+   endfunction
+
+   //
    // State Definition
    //
 
@@ -177,6 +198,9 @@ module MTCTRL (
                     stateWWRAP     = 22,        // Write wrap-around
                     stateWWRAP0    = 23,        // Write wrap-around, send frames
                     stateWWRAP1    = 24,        // Write wrap-around, wait for NPR
+                    stateMERR      = 25,        // Maintenance error, no tape motion
+                    stateRDABT     = 26,        // Abort read on a data transfer error
+                    stateRDGAP     = 27,        // Read forward, rest of the gap
                     stateDONE      = 31;        // Done
 
    //
@@ -199,6 +223,7 @@ module MTCTRL (
    logic         cmdWWRAP;              // Write in WRP0, WRP1, WRP2 or WRP4 maintenance mode
    logic         cmdWRP0;               // Write in WRP0 or WRP4 maintenance mode
    logic         cmdWRP4;               // Write in WRP4 maintenance mode
+   logic         cmdMERR;               // Command that only makes a maintenance error
    logic         cmdWRP1;               // Write in WRP1 maintenance mode
 
    wire          opIDLE = (state == stateIDLE) | (state == stateINIT);
@@ -256,6 +281,7 @@ module MTCTRL (
              cmdWRP0 <= 0;
              cmdWRP1 <= 0;
              cmdWRP4 <= 0;
+             cmdMERR <= 0;
              mtPEND  <= 0;
              pendFUN <= 0;
              pendSS  <= 0;
@@ -265,7 +291,12 @@ module MTCTRL (
         else if ((state == stateIDLE) & (mtFUNGO | mtPEND))
           begin
              cmdFUN <= mtPEND ? pendFUN : mtFUN;
-             cmdSS  <= mtPEND ? pendSS  : mtSS;
+             //
+             // A read-in preset always works on slave 0.  It clears the
+             // slave select in MTTC, but that happens as the command starts,
+             // so it isn't in mtSS yet.  DSTUA TST106 selects slave 7 first.
+             //
+             cmdSS  <= (mtPEND ? pendSS : mtSS) & {3{(mtPEND ? pendFUN : mtFUN) != `mtCS1_FUN_PRESET}};
              cmdDEN <= mtPEND ? pendDEN : mtDEN;
              cmdFMT <= mtPEND ? pendFMT : mtFMT;
              cmdWRAP <= mtWRP3 & (((mtPEND ? pendFUN : mtFUN) == `mtCS1_FUN_RDFWD) |
@@ -274,6 +305,8 @@ module MTCTRL (
              cmdWRP0 <= mtWRP0 | mtWRP4;
              cmdWRP1 <= mtWRP1;
              cmdWRP4 <= mtWRP4;
+             cmdMERR <= ((mtCROCC & ((mtPEND ? pendFUN : mtFUN) == `mtCS1_FUN_WRFWD)) |
+                         ((mtWRP0 | mtITM12) & ((mtPEND ? pendFUN : mtFUN) == `mtCS1_FUN_WRTM)));
              mtPEND <= 0;
           end
         else if (mtINIT)
@@ -283,7 +316,7 @@ module MTCTRL (
           begin
              mtPEND  <= 1;
              pendFUN <= mtFUN;
-             pendSS  <= mtSS;
+             pendSS  <= mtSS & {3{mtFUN != `mtCS1_FUN_PRESET}};
              pendDEN <= mtDEN;
              pendFMT <= mtFMT;
           end
@@ -330,6 +363,12 @@ module MTCTRL (
 
    assign mtPIP = mtPIPA[mtSS] | (mtPIPR & !opIDLE & (mtSS == cmdSS));
    //
+   // Delay timer
+   //
+
+   logic [31: 0] mtACCLTIM;
+
+   //
    // Timing parameters
    //
 
@@ -337,6 +376,8 @@ module MTCTRL (
    localparam [31:0] mtACCLWRB = (0.0525000 * `CLKFRQ);   // Write at BOT (52.5 ms)
    localparam [31:0] mtACCLRDB = (0.0065000 * `CLKFRQ);   // Read at BOT (6.5 ms)
    localparam [31:0] mtACCLRD  = (0.0006250 * `CLKFRQ);   // Read not at BOT (625 us)
+   localparam [31:0] mtRDGAP   = (0.0006400 * `CLKFRQ);   // Read forward gap after ACCL (640 us)
+   localparam [31:0] mtABTVAL  = (0.0005000 * `CLKFRQ);   // Aborted read (500 us)
    localparam [31:0] mtSDWNVAL = (0.0100000 * `CLKFRQ);   // Settle-down timer (10.0 ms)
 
    //
@@ -351,6 +392,7 @@ module MTCTRL (
    //
 
    localparam int bREAD   = 63-32,
+                  bINCFCW = 63-32,
                   bSTB    = 62-32,
                   bINIT   = 61-32,
                   bREADY  = 60-32,
@@ -377,7 +419,7 @@ module MTCTRL (
 
    always @(posedge clk)
      begin
-        if (rst | (state == stateINIT) | (mtWSTRB[3] & mtWRHI & mtCSLDATAI[bREADY]))
+        if (rst | (state == stateINIT) | (state == stateRDABT) | (mtWSTRB[3] & mtWRHI & mtCSLDATAI[bREADY]))
           mtREADY <= 1;
         else if ((state == stateWRITE    ) |
                  (state == stateREAD     ) |
@@ -436,8 +478,89 @@ module MTCTRL (
    wire          wrp4VPE;               // Vertical parity error in WRP4
    logic [ 1: 0] ecCYC;                 // NRZI error correction cycle
 
-   assign mtSETCRC = (wrapFIN & wrapREV & (opDEN != `mtTC_DEN_1600) & (ecCYC != 2)) | wrp4CRC;
-   assign mtSETVPE = (wrapFRM & ((^mtFRMDAT) != wrapODD)) | wrp4VPE;
+   //
+   // Maintenance errors
+   //
+   //  These maintenance modes make the formatter see an error on the tape:
+   //
+   //    CROCC  Write forward    The drive never reports that it is occupied.
+   //                            This sets DTE.
+   //    WRP0   Write tape mark  Sets TM, CS/ITM and INC/VPE.
+   //    ITM12  Write tape mark  Sets TM, CS/ITM and INC/VPE.  The LRC character
+   //                            in MTMR is 146.
+   //    ILCC1  Write forward    NRZI sets COR/CRC and PEF/LRC.
+   //                            PE sets COR/CRC.  One dead track in MTCC.
+   //    ITM12  Write forward    PE sets INC/VPE and PEF/LRC.  Two dead tracks
+   //                            in MTCC.
+   //
+   //  The first three are done here.  The console is not involved and nothing is
+   //  written to the tape image.  The other two are normal writes.  The errors
+   //  are set at the end of the write, because the program can select the mode
+   //  after the data has been written.
+   //
+   //  See DSTUA TST155, TST156, TST157, TST160 and TST161.
+   //
+
+   wire          merrEND = (state == stateMERR) & (mtACCLTIM == 0);
+   wire          merrTM  = merrEND & (opFUN == `mtCS1_FUN_WRTM);
+   wire          wrEND   = (state == stateWRITE0) & mtREADY;
+
+   assign mtSETDTE    = merrEND & (opFUN == `mtCS1_FUN_WRFWD);
+   assign mtSETCSIMT  = merrTM;
+   assign mtSETPEFLRC = wrEND & ((mtILCC1 & (opDEN != `mtTC_DEN_1600)) |
+                                 (mtITM12 & (opDEN == `mtTC_DEN_1600)));
+
+   //
+   // Tape parity
+   //
+   //  The tape image does not store parity.  The formatter remembers the parity
+   //  of the last record that it wrote.  If the next operation on that slave is a
+   //  read reverse, it reads that record, so the parity can be checked.  Other
+   //  reads assume that the parity is correct.  PE always has odd parity.
+   //
+   //  With MTTC[EAODTE] the read stops at the first bad frame.  The console is
+   //  told that the read was aborted and it moves the tape image over the record.
+   //
+   //  See DSTUA TST163 and TST171.
+   //
+
+   logic         parVAL;                // The last operation was a write
+   logic         parEVN;                // The write had even parity
+   logic [ 2: 0] parSS;                 // Slave that was written
+   logic         cmdPERR;               // This read has the wrong parity
+   logic         rdWRD;                 // This read has transferred a word
+
+   wire          opEVN   = mtEVPAR & (opDEN != `mtTC_DEN_1600);
+   wire  [35: 0] wrDATA  = opEVN ? evzero(mtDATAI) : mtDATAI;
+   wire          rdSTB   = (state == stateREAD0) & !mtREADY & mtWRHI & mtWSTRB[3] & mtCSLDATAI[bSTB];
+   wire          rdABT   = rdSTB & cmdPERR & mtEAODTE;
+   wire          rdBAD   = rdABT | ((state == stateREAD0) & mtREADY & cmdPERR & rdWRD);
+
+   always @(posedge clk)
+     begin
+        if (rst)
+          begin
+             parVAL  <= 0;
+             parEVN  <= 0;
+             parSS   <= 0;
+             cmdPERR <= 0;
+             rdWRD   <= 0;
+          end
+        else if (state == stateDECODE)
+          begin
+             parVAL  <= (opFUN == `mtCS1_FUN_WRFWD) & !cmdWWRAP & !cmdMERR;
+             parEVN  <= opEVN;
+             parSS   <= opSS;
+             cmdPERR <= (opFUN == `mtCS1_FUN_RDREV) & !cmdWRAP & parVAL & (parSS == opSS) & (parEVN != opEVN);
+             rdWRD   <= 0;
+          end
+        else if (rdSTB)
+          rdWRD <= 1;
+     end
+
+   assign mtSETCRC = (wrapFIN & wrapREV & (opDEN != `mtTC_DEN_1600) & (ecCYC != 2)) | wrp4CRC | (wrEND & mtILCC1);
+   assign mtSETVPE = ((wrapFRM & ((^mtFRMDAT) != wrapODD)) | wrp4VPE | merrTM |
+                      (wrEND & mtITM12 & (opDEN == `mtTC_DEN_1600)) | rdBAD);
 
    always @(posedge clk)
      begin
@@ -813,6 +936,8 @@ module MTCTRL (
           mtCC <= 0;
         else if (wrp0DON & (opDEN != `mtTC_DEN_1600))
           mtCC <= {7'b0, (cmdWRP4 ? wrp0GEN : wrp0CRC) ^ 9'o727};
+        else if (wrEND & (opDEN == `mtTC_DEN_1600) & (mtILCC1 | mtITM12))
+          mtCC <= mtILCC1 ? 16'o002 : 16'o046;          // Dead tracks
      end
 
    always @(posedge clk)
@@ -835,12 +960,32 @@ module MTCTRL (
    //  The formatter wrap-arounds also increment the Frame Counter.
    //
 
+   //  mtDIR[INCFCW], which the console writes in bit 63, increments the
+   //  Frame Counter once for each frame of a word: five times in CORDMP and
+   //  four times in COMPAT.  One write instead of five lets the console keep
+   //  up with 1600 BPI, where a word lasts 25 us.  Bit 63 reads as
+   //  mtDIR[READ].  See DSTUA TST142.
+   //
+
+   logic [2:0] incfcCNT;
+
+   always @(posedge clk)
+     begin
+        if (rst | mtINIT)
+          incfcCNT <= 0;
+        else if (mtWRHI & mtWSTRB[3] & mtCSLDATAI[bINCFCW])
+          incfcCNT <= (opFMT == `mtTC_FMT_COMPAT) ? 3'd4 : 3'd5;
+        else if (incfcCNT != 0)
+          incfcCNT <= incfcCNT - 1'b1;
+     end
+
    always @(posedge clk)
      begin
         if (rst | mtINIT)
           mtINCFC <= 0;
         else
-          mtINCFC <= (mtWRHI & mtWSTRB[3] & mtCSLDATAI[bINCFC]) | wrapFRM | wwrpFRM;
+          mtINCFC <= ((mtWRHI & mtWSTRB[3] & mtCSLDATAI[bINCFC]) | wrapFRM | wwrpFRM |
+                      (incfcCNT != 0));
      end
 
    //
@@ -1018,14 +1163,14 @@ module MTCTRL (
    // mtDIR[TM] - Tape Mark
    //
    //  The console software sets this bit to indicate a tape mark condition.
-   //  The FPGA does not modify this bit.
+   //  The FPGA only sets it for a tape mark in a maintenance mode.
    //
 
    always @(posedge clk)
      begin
         if (rst | mtINIT | mtDRVCLR | mtWRHI & mtWSTRB[0] & mtCSLDATAI[bCLRTM])
           mtTM <= 0;
-        else if (mtWRHI & mtWSTRB[0] & mtCSLDATAI[bSETTM])
+        else if ((mtWRHI & mtWSTRB[0] & mtCSLDATAI[bSETTM]) | merrTM)
           mtTM <= 1;
      end
 
@@ -1069,7 +1214,6 @@ module MTCTRL (
    logic [35: 0] mtDIRD;                // Data from tape controller to console processor
    logic [15: 0] mtRDCNT;               // Read counter
    logic [15: 0] mtWRCNT;               // Write counter
-   logic [31: 0] mtACCLTIM;             // Delay timer
    logic [31: 0] mtSDWNTIM;             // Settle-down timer
 
    always @(posedge clk)
@@ -1409,7 +1553,7 @@ module MTCTRL (
                       default:
                         begin
                            mtDRY     <= 0;
-                           state     <= cmdWWRAP ? stateWWRAP : stateACCL;
+                           state     <= cmdWWRAP ? stateWWRAP : cmdMERR ? stateMERR : stateACCL;
                            case (opFUN)
                              `mtCS1_FUN_WRFWD:
                                mtACCLTIM <= cmdWRP0 ? mtACCLRD : opBOT ? mtACCLWRB : mtACCLVAL;
@@ -1422,6 +1566,8 @@ module MTCTRL (
                              default:
                                mtACCLTIM <= mtACCLVAL;
                            endcase
+                           if (cmdMERR)
+                             mtACCLTIM <= mtACCLRD;
                         end
 
                     endcase
@@ -1446,7 +1592,11 @@ module MTCTRL (
                           begin
                              state <= stateWRITE;
                           end
-                        `mtCS1_FUN_RDFWD,
+                        `mtCS1_FUN_RDFWD:
+                          begin
+                             mtACCLTIM <= mtRDGAP;
+                             state     <= cmdWRAP ? stateWRAP : stateRDGAP;
+                          end
                         `mtCS1_FUN_RDREV:
                           begin
                              state <= cmdWRAP ? stateWRAP : stateREAD;
@@ -1457,6 +1607,27 @@ module MTCTRL (
                           end
                       endcase
                    end
+                 else
+                   mtACCLTIM <= mtACCLTIM - 1'b1;
+
+               //
+               // stateRDGAP
+               //  Read forward: the rest of the gap before the first frame.
+               //
+               //  DSTUA times a read from GO until the frame counter moves.
+               //  A TU77 takes 4.78 to 5.08 ms for a forward read: that is
+               //  the overlap of the TST133 and TST135 limits.  ACCL must clear
+               //  within 775 us (TST126), and the console waits for the gap
+               //  after ACCL clears, but a board measured 4.29 ms in all.  This
+               //  adds the difference so that the total is about 4.93 ms.
+               //
+               //  A read reverse doesn't wait: TST132 and TST134 allow 4.12 to
+               //  4.79 ms.
+               //
+
+               stateRDGAP:
+                 if (mtACCLTIM == 0)
+                   state <= stateREAD;
                  else
                    mtACCLTIM <= mtACCLTIM - 1'b1;
 
@@ -1564,11 +1735,11 @@ module MTCTRL (
                       begin
                          mtREQO <= 0;
                          mtSTB  <= 1;
-                         mtDIRD <= mtDATAI;     // endian swap here
+                         mtDIRD <= wrDATA;      // endian swap here
                          // The NPR after the last word only tells the software
                          // that the transfer is done.  It is not written to tape.
                          if (!mtWCZ & !mtFCZ)
-                           mtMDF <= mtMDF ^ parity(mtDATAI, opFMT, mtEVPAR);
+                           mtMDF <= mtMDF ^ parity(wrDATA, opFMT, mtEVPAR);
                          state  <= stateWRITE2;
                       end
                  end
@@ -1622,6 +1793,11 @@ module MTCTRL (
                       begin
                          state <= stateDONE;
                       end
+                    else if (rdABT)
+                      begin
+                         mtACCLTIM <= mtABTVAL;
+                         state     <= stateRDABT;
+                      end
                     else if (mtWRHI & mtWSTRB[3] & mtCSLDATAI[bSTB])
                       begin
                          mtREQO <= 1;
@@ -1647,6 +1823,39 @@ module MTCTRL (
                       mtINCWC <= 1;
                       state   <= stateREAD0;
                    end
+
+               //
+               // stateRDABT
+               //  A read was aborted by a data transfer error.  READY tells the
+               //  console to stop.  Wait for it to finish with this command.
+               //
+
+               stateRDABT:
+                 if (mtACCLTIM == 0)
+                   state <= stateDONE;
+                 else
+                   mtACCLTIM <= mtACCLTIM - 1'b1;
+
+               //
+               // stateMERR
+               //  Command that only makes a maintenance error
+               //
+
+               stateMERR:
+                 begin
+                    mtFWD <= 1;
+                    if (mtACCLTIM == 0)
+                      begin
+                         mtACCL <= 0;
+                         if (opFUN == `mtCS1_FUN_WRTM)
+                           mtATA <= 1;
+                         if (mtITM12)
+                           mtMDF <= 9'o146;
+                         state <= stateDONE;
+                      end
+                    else
+                      mtACCLTIM <= mtACCLTIM - 1'b1;
+                 end
 
                //
                // stateWRAP

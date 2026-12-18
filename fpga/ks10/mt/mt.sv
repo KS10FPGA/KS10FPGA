@@ -377,7 +377,9 @@ module MT (
    //
 
    wire mtSETOPI  = 0;                  // Operation Incomplete  (MTER[OPI]) : FIXME: Not implemented
-   wire mtSETDTE  = 0;                  // Drive Timing Error    (MTER[DTE]) : FIXME: Not implemented
+   wire mtSETDTE;                       // Drive Timing Error    (MTER[DTE]) : from MTCTRL
+   wire mtSETCSIMT;                     // Skew / Ill. Tape Mark (MTER[CS/ITM]): from MTCTRL
+   wire mtSETPEFLRC;                    // PE Format / LRC Error (MTER[PEF/LRC]): from MTCTRL
    logic mtSETFCE;                      // Frame Count Error     (MTER[FCE]) : from MTCTRL
    wire mtSETCRC;                       // CRC Error             (MTER[CRC]) : from MTCTRL
    wire mtSETVPE;                       // Vertical Parity Error (MTER[VPE]) : from MTCTRL
@@ -441,6 +443,8 @@ module MT (
       .mtSETFCE    (mtSETFCE),
       .mtSETCRC    (mtSETCRC),
       .mtSETVPE    (mtSETVPE),
+      .mtSETCSIMT  (mtSETCSIMT),
+      .mtSETPEFLRC (mtSETPEFLRC),
       .mtSETDPAR   (mtSETDPAR),
       .mtSETFMTE   (mtSETFMTE),
       .mtSETCPAR   (mtSETCPAR),
@@ -496,6 +500,9 @@ module MT (
    wire mtWRP2  = `mtMR_MM(mtMR) & (`mtMR_MOP(mtMR) == `mtMROP_WRP2);
    wire mtWRP3  = `mtMR_MM(mtMR) & (`mtMR_MOP(mtMR) == `mtMROP_WRP3);
    wire mtWRP4  = `mtMR_MM(mtMR) & (`mtMR_MOP(mtMR) == `mtMROP_WRP4);
+   wire mtCROCC = `mtMR_MM(mtMR) & (`mtMR_MOP(mtMR) == `mtMROP_CROCC);
+   wire mtILCC1 = `mtMR_MM(mtMR) & (`mtMR_MOP(mtMR) == `mtMROP_ILCC1);
+   wire mtITM12 = `mtMR_MM(mtMR) & (`mtMR_MOP(mtMR) == `mtMROP_ITM12);
    wire mtMMEOR = `mtMR_MM(mtMR) & (`mtMR_MOP(mtMR) == `mtMROP_MMEOR);
 
    //
@@ -532,6 +539,7 @@ module MT (
       .mtDEN       (mtDEN),
       .mtFMT       (mtFMT),
       .mtEVPAR     (mtEVPAR),
+      .mtEAODTE    (`mtTC_EAODTE(mtTC)),
       .mtFUN       (mtFUN),
       .mtFUNGO     (mtFUNGO),
       .mtSS        (mtSS),
@@ -558,11 +566,17 @@ module MT (
       .mtWRP2      (mtWRP2),
       .mtWRP3      (mtWRP3),
       .mtWRP4      (mtWRP4),
+      .mtCROCC     (mtCROCC),
+      .mtILCC1     (mtILCC1),
+      .mtITM12     (mtITM12),
       .mtMMEOR     (mtMMEOR),
       .mtFRMSTB    (mtFRMSTB),
       .mtFRMDAT    (mtFRMDAT),
       .mtSETCRC    (mtSETCRC),
-      .mtSETVPE    (mtSETVPE)
+      .mtSETVPE    (mtSETVPE),
+      .mtSETDTE    (mtSETDTE),
+      .mtSETCSIMT  (mtSETCSIMT),
+      .mtSETPEFLRC (mtSETPEFLRC)
    );
 
    //

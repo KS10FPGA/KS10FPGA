@@ -85,13 +85,14 @@ module MTMR (
    //
    // MTMR SWC Clock (BPICLK)
    //
-   // DSTUA TST104 verifies that BPI Clock is 6250 Hz.
-   // This is altered because the KS10 FPGA is faster than the original DEC KS10.
+   // The SWC clock runs at 6250 Hz: a period of 160 us.  DSTUA TST104 times it
+   // and requires 155 to 165 us for a TU77.  Each half period is mrSWCNUM+1
+   // clock cycles.
    //
 
    logic             mrSWC;
    logic      [10:0] mrSWCDIV;
-   localparam [10:0] mrSWCNUM = 11'd1050;
+   localparam [10:0] mrSWCNUM = (0.0000800 * `CLKFRQ) - 1;     // 80 us
 
    always_ff @(posedge clk)
      begin

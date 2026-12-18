@@ -63,7 +63,7 @@
 `define mtMROP_ILCC1    (4'o10)         // Suppress CRC in NRZI mode
 `define mtMROP_ITM12    (4'o11)         // Set Bit-5 of tape date in NRZI mode.
 `define mtMROP_MMEOR    (4'o12)         // Maintenance Mode end-of-record
-`define mtMROP_INCPRE   (4'o13)         // Invert Bit-1 of preamble and postamle in PE mode.
+`define mtMROP_INCPRE   (4'o13)         // Invert Bit-1 of preamble and postamble in PE mode.
 `define mtMROP_WRP4     (4'o14)         // Data wrap, global, write CRC generator not clocked (WRP4)
 
 `endif

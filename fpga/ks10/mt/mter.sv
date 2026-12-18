@@ -51,6 +51,8 @@ module MTER (
       input  wire          mtSETFCE,            // Frame counter error
       input  wire          mtSETCRC,            // CRC error
       input  wire          mtSETVPE,            // Vertical parity error
+      input  wire          mtSETCSIMT,          // Correctable skew or illegal tape mark
+      input  wire          mtSETPEFLRC,         // PE format error or LRC error
       input  wire          mtSETDPAR,           // Data bus parity error
       input  wire          mtSETFMTE,           // Format error
       input  wire          mtSETCPAR,           // Control Bus Parity error
@@ -66,8 +68,8 @@ module MTER (
    // Trace:
    //  M8909/MBI10/E58
    //
-   // Only set by the formatter read wrap-around.  The tape image does not
-   // store CRC characters.
+   // Only set by the maintenance modes.  The tape image does not store CRC
+   // characters.
    //
 
    logic erCORCRC;
@@ -158,8 +160,18 @@ module MTER (
    // Trace:
    //  M8909/MBI10/E82
    //
+   // Only set by the maintenance modes.
+   //
 
-   wire erCSIMT = 0;
+   logic erCSIMT;
+
+   always_ff @(posedge clk)
+     begin
+        if (rst | mtINIT)
+          erCSIMT <= 0;
+        else if (mtSETCSIMT)
+          erCSIMT <= 1;
+     end
 
    //
    // Frame counter error (erFCE)
@@ -196,8 +208,18 @@ module MTER (
    //  M8909/MBI10/E75
    //  M8909/MBI10/E82
    //
+   // Only set by the maintenance modes.
+   //
 
-   wire erPEFLRC = 0;
+   logic erPEFLRC;
+
+   always_ff @(posedge clk)
+     begin
+        if (rst | mtINIT)
+          erPEFLRC <= 0;
+        else if (mtSETPEFLRC)
+          erPEFLRC <= 1;
+     end
 
    //
    // In-correctable Data / Vertical Parity Error (erINCVPE)
@@ -206,8 +228,8 @@ module MTER (
    //  M8909/MBI9/E75
    //  M8909/MBI9/E82
    //
-   // Only set by the formatter read wrap-around.  The tape image does not
-   // store parity.
+   // Set by the maintenance modes, and by a read reverse of the record that was
+   // just written with the other parity.  The tape image does not store parity.
    //
 
    logic erINCVPE;
