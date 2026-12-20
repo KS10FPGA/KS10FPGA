@@ -86,7 +86,7 @@
 //
 ////////////////////////////////////////////////////////////////////////////////
 
-// `define NO_DATA_INTR	        // TREV
+// `define NO_DATA_INTR         // TREV
 `ifdef SIM_DATA_INTR            // simulation: test with data-cycle interrupts on
 `undef NO_DATA_INTR
 `endif

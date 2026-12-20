@@ -122,7 +122,7 @@ module MTMR (
    //  M8905/MR5/E34
    //  M8905/MR5/E35
    //
-   
+
    logic [3:0] mrMOP;
    logic       mrMC;
    logic [2:0] wrDLY;
@@ -166,7 +166,7 @@ module MTMR (
    assign mtFRMSTB = (((mrMOP == `mtMROP_WRP1) & toggle & !mrMC) |
                       ((mrMOP == `mtMROP_WRP2) & toggle & !mrMC) |
                       ((mrMOP == `mtMROP_WRP3) & toggle & !mrMC));
-   
+
    //
    // MTMR Maintenance Mode (MM)
    //

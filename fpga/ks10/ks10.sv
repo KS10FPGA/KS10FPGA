@@ -140,88 +140,32 @@ module KS10 (
    genvar i;
 
    //
-   // Clock generator
+   // Reset
    //
+
+   reg cslRST;
+
+   //
+   // Clock
+   //
+
+   wire [1:4] clkT;
 
 `ifdef SYNTHESIS
 
    //
-   // PLL Locked
+   // PLL Controller
+   //  The inputs should be clk and rst
+   //  The output should be:
+   //  MEMCLK_P
+   //  MEMCLK_N
+   //  clkT1
+   //  clkT2
+   //  clkT3
+   //  clkT4
    //
 
-   wire [1:4] clkT;
    wire locked;
-
-`ifdef XILINX
-
-   //
-   // The following code is Xilinx Spartan 6 specific.
-   //
-
-   wire clkfbout;
-   wire clkfbout_buf;
-
-   //
-   // Phase locked loop.  PLL is 400 MHz
-   //
-
-   PLL_BASE #(
-       .BANDWIDTH          ("OPTIMIZED"),
-       .CLK_FEEDBACK       ("CLKFBOUT"),
-       .COMPENSATION       ("SYSTEM_SYNCHRONOUS"),
-       .DIVCLK_DIVIDE      (1),
-       .CLKFBOUT_MULT      (8),
-       .CLKFBOUT_PHASE     (0.000),
-       .CLKOUT0_DIVIDE     (32),
-       .CLKOUT0_PHASE      (0.000),
-       .CLKOUT0_DUTY_CYCLE (0.500),
-       .CLKOUT1_DIVIDE     (32),
-       .CLKOUT1_PHASE      (90.000),
-       .CLKOUT1_DUTY_CYCLE (0.500),
-       .CLKOUT2_DIVIDE     (32),
-       .CLKOUT2_PHASE      (180.000),
-       .CLKOUT2_DUTY_CYCLE (0.500),
-       .CLKOUT3_DIVIDE     (32),
-       .CLKOUT3_PHASE      (270.000),
-       .CLKOUT3_DUTY_CYCLE (0.500),
-       .CLKIN_PERIOD       (20.0),
-       .REF_JITTER         (0.010)
-   )
-   iPLL_BASE (
-       .RST                (rst),
-       .CLKIN              (clk),
-       .CLKFBIN            (clkfbout_buf),
-       .CLKOUT0            (clkPHS[1]),
-       .CLKOUT1            (clkPHS[2]),
-       .CLKOUT2            (clkPHS[3]),
-       .CLKOUT3            (clkPHS[4]),
-       .CLKFBOUT           (clkfbout),
-       .LOCKED             (locked)
-   );
-
-   //
-   // Output clock buffers
-   //
-
-   BUFG bufgCLKF (
-       .I                  (clkfbout),
-       .O                  (clkfbout_buf)
-   );
-
-`else
-
-   //
-   // FIXME:
-   //   The inputs should be clk and rst
-   //
-   //   The output should be:
-   //   MEMCLK_P
-   //   MEMCLK_N
-   //   clkT1
-   //   clkT2
-   //   clkT3
-   //   clkT4
-   //
 
    altera_pll #(
       .fractional_vco_multiplier("false"),
@@ -251,8 +195,6 @@ module KS10 (
       .refclk                   (clk)
     );
 
-`endif
-
    //
    // Synchronize Reset
    //
@@ -266,12 +208,10 @@ module KS10 (
           d <= {d[1:0], !locked};
      end
 
-   wire cslRST = d[2];
+   assign cslRST = d[2];
 
 `else
 
-   reg       cslRST;
-   reg [1:4] clkT;
    localparam [1:4] t1 = 4'b1001,
                     t2 = 4'b1100,
                     t3 = 4'b0110,
@@ -295,6 +235,7 @@ module KS10 (
             end
           endcase
      end
+
 `endif
 
    assign cpuCLK = clkT[1];
@@ -666,7 +607,7 @@ module KS10 (
    // Debug Interface
    //
 
-`ifndef SYNTHESIS      
+`ifndef SYNTHESIS
    DEBUG uDEBUG (
       .rst              (cpuRST),
       .clk              (cpuCLK),
@@ -675,7 +616,7 @@ module KS10 (
       .regsLOAD         (regsLOAD),
       .vmaLOAD          (vmaLOAD)
    );
-`endif      
+`endif
 
 `ifdef UBA1
 
