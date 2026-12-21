@@ -59,7 +59,6 @@ module DISP_NI (
       input  wire [22: 35] aprFLAGS,    // APR Flags
       input  wire          cslTRAPEN,   // Console Trap Enable
       input  wire          cpuRUN,      // Run
-      input  wire          memory_cycle,// Memory Cycle
       output reg  [ 8: 11] dispNI,      // Next Instruction dispatch
       output reg           trapCYCLE    // Trap Cycle
    );
@@ -117,7 +116,7 @@ module DISP_NI (
           dispNI[9:11] = 3'd5;
         else
           dispNI[9:11] = 3'd7;
-        dispNI[8] = memory_cycle;
+        dispNI[8] = 0;
      end
 
    //

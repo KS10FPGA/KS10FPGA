@@ -412,7 +412,6 @@ module RPXX (
 
    wire rpCLBERR = ((`rpER1_DCK(rpER1)) |
                     (`rpER1_OPI(rpER1)) |
-//FIXME             (`rpER1_DTE(rpER1)) |
                     (`rpER1_WLE(rpER1)) |
                     (`rpER1_IAE(rpER1)) |
                     (`rpER1_AOE(rpER1)) |

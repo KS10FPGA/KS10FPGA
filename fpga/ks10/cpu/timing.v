@@ -71,7 +71,6 @@ module TIMING (
    //  Be careful.  When the shift count is zero (FE = -1 or 1777) no shifts
    //  should be peformed.
    //
-   // FIXME:
    //  This crazy fast shift stuff should be replaced by a microcode hack.
    //  The FPGA doesn't really require this fast shift implementation.
    //

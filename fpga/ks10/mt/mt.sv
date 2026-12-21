@@ -373,17 +373,17 @@ module MT (
    wire mtSETFMTE = mtFUNGO & mtFMTERR;
 
    //
-   // FIXMEs
+   // Misc variables
    //
 
-   wire mtSETOPI  = 0;                  // Operation Incomplete  (MTER[OPI]) : FIXME: Not implemented
-   wire mtSETDTE;                       // Drive Timing Error    (MTER[DTE]) : from MTCTRL
-   wire mtSETCSIMT;                     // Skew / Ill. Tape Mark (MTER[CS/ITM]): from MTCTRL
-   wire mtSETPEFLRC;                    // PE Format / LRC Error (MTER[PEF/LRC]): from MTCTRL
-   logic mtSETFCE;                      // Frame Count Error     (MTER[FCE]) : from MTCTRL
-   wire mtSETCRC;                       // CRC Error             (MTER[CRC]) : from MTCTRL
-   wire mtSETVPE;                       // Vertical Parity Error (MTER[VPE]) : from MTCTRL
-   wire mtSETDPAR = 0;                  // Data Bus Parity Error (MTER[DPAR]): Not testable with RH11.  See DSTUA TST67.
+   wire  mtSETOPI  = 0;                 // Operation Incomplete  (MTER[OPI])     : Not implemented
+   wire  mtSETDPAR = 0;                 // Data Bus Parity Error (MTER[DPAR])    : Not testable with RH11. See DSTUA TST67.
+   wire  mtSETDTE;                      // Drive Timing Error    (MTER[DTE])     : from MTCTRL
+   wire  mtSETCSIMT;                    // Skew / Ill. Tape Mark (MTER[CS/ITM])  : from MTCTRL
+   wire  mtSETPEFLRC;                   // PE Format / LRC Error (MTER[PEF/LRC]) : from MTCTRL
+   wire  mtSETCRC;                      // CRC Error             (MTER[CRC])     : from MTCTRL
+   wire  mtSETVPE;                      // Vertical Parity Error (MTER[VPE])     : from MTCTRL
+   logic mtSETFCE;                      // Frame Count Error     (MTER[FCE])     : from MTCTRL
 
    //
    // MT Frame Count Register (MTFC)

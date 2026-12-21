@@ -586,7 +586,7 @@
       int        start;
       int        finish;
       int        wordcnt;
-      longint    pos;   //FIXME
+      longint    pos;
 
       $fwrite(fd_mtstat, "[%11.3f] TAPE: Write forward command.\n", $time/1.0e3);
       $fflush(fd_mtstat);
@@ -714,7 +714,7 @@
       int        total;
       int        bpw;
       int        wordcnt;
-      longint    pos;   //FIXME
+      longint    pos;
 
       $fwrite(fd_mtstat, "[%11.3f] TAPE: Read forward command.\n", $time/1.0e3);
       bpw = bytes_per_word(mtDIR);

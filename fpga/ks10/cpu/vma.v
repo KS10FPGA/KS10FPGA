@@ -169,7 +169,7 @@ module VMA (
              `vmaVECT(vmaREG)   <= 0;
              `vmaIOBYTE(vmaREG) <= 0;
           end
-        else if (clken & vmaEN & !pageFAIL)             // FIXME: Why
+        else if (clken & vmaEN & !pageFAIL)
           begin
              `vmaEXEC(vmaREG)   <= 0;
              `vmaEXTD(vmaREG)   <= `cromMEM_EXTADDR;
@@ -253,7 +253,7 @@ module VMA (
              `vmaWRITE(vmaREG)    <= 0;
              `vmaCACHEINH(vmaREG) <= 0;
           end
-        else if (clken & memEN & !pageFAIL)  // FIXME (why !pageFAIL?)
+        else if (clken & memEN & !pageFAIL)
           begin
              `vmaREAD(vmaREG)     <= readEN;
              `vmaWRTEST(vmaREG)   <= wrtestEN;

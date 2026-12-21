@@ -271,7 +271,7 @@ module LPRAMD (
           lpRPEEN <= ramWRITE;
      end
 
-   assign lpSETRPE = 1'b0 & lpRPEEN & lpPAR & !lpMODELDVFU & ^{lpTESTRPE, regRAMD};     // FIXME
+   assign lpSETRPE = 1'b0 & lpRPEEN & lpPAR & !lpMODELDVFU & ^{lpTESTRPE, regRAMD};
 
    //
    // Delimiter hold

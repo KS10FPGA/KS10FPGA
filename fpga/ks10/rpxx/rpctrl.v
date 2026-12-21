@@ -764,9 +764,6 @@ module RPCTRL (
                // Simulate timing for
                //  - Unload command
                //
-               // FIXME:
-               //  This is a NOP
-               //
 
                stateUNLOAD:
                  begin
@@ -1837,10 +1834,9 @@ module RPCTRL (
    // State decode
    //
 
+   assign rpSETDCK = 0;
+   assign rpZD     = 0;
    assign rpSDREQ = (state == stateDATA);
-
-   assign rpSETDCK = 0;         // FIXME
-   assign rpZD     = 0;         // FIXME
 
 `ifdef RPXX_SIMDMD
 

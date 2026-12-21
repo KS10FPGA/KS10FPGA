@@ -86,7 +86,6 @@ module CPU (
    // Flags
    //
 
-   wire  memory_cycle = 0;      // FIXME
    logic nxmINTR;               // Non-existent memory interrupt
    logic nxmERR;                // Non-existent memory page fail
    logic memWAIT;               // Wait for memory
@@ -312,7 +311,6 @@ module CPU (
       .pcFLAGS          (pcFLAGS),
       .cslTRAPEN        (cslTRAPEN),
       .cpuRUN           (cpuRUN),
-      .memory_cycle     (memory_cycle),
       .dispNI           (dispNI),
       .trapCYCLE        (trapCYCLE)
    );
