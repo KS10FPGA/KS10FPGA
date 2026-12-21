@@ -730,6 +730,9 @@ module DUPLINE (
    //
    // lineCLK toggles every 'div' clocks.
    //
+   // Cast to a number of bits.  Quartus 18.1 accepts a cast to the name of a
+   // variable, such as div'(), but gives the wrong value without a warning.
+   //
 
    localparam integer FRQ = `CLKFRQ;
 
@@ -738,15 +741,15 @@ module DUPLINE (
    always @*
      begin
         case (lineSPEED)
-          4'd1 : div = div'(FRQ / (2 *   19200));
-          4'd2 : div = div'(FRQ / (2 *   38400));
-          4'd3 : div = div'(FRQ / (2 *   56000));
-          4'd4 : div = div'(FRQ / (2 *   64000));
-          4'd5 : div = div'(FRQ / (2 *  128000));
-          4'd6 : div = div'(FRQ / (2 *  256000));
-          4'd7 : div = div'(FRQ / (2 *  500000));
-          4'd8 : div = div'(FRQ / (2 * 1000000));
-        default: div = div'(FRQ / (2 *    9600));
+          4'd1 : div = 16'(FRQ / (2 *   19200));
+          4'd2 : div = 16'(FRQ / (2 *   38400));
+          4'd3 : div = 16'(FRQ / (2 *   56000));
+          4'd4 : div = 16'(FRQ / (2 *   64000));
+          4'd5 : div = 16'(FRQ / (2 *  128000));
+          4'd6 : div = 16'(FRQ / (2 *  256000));
+          4'd7 : div = 16'(FRQ / (2 *  500000));
+          4'd8 : div = 16'(FRQ / (2 * 1000000));
+        default: div = 16'(FRQ / (2 *    9600));
         endcase
      end
 
