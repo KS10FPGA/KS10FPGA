@@ -197,8 +197,6 @@ module PAGER (
    //
    // Page Table Write Addressing
    //
-
-   //
    // Details
    //  A page table load (LOAD PAGE TABLE) writes the entry addressed by the
    //  VMA.
@@ -220,102 +218,13 @@ module PAGER (
    //  page 000 or page 400 mapping survived WREBR/WRUBR.
    //
 
-   wire [ 0: 8] writeAddr     = pageSWEEP ? dp[18:26] : vmaREG[18:26];
+   wire [ 0: 8] writeAddr = pageSWEEP ? dp[18:26] : vmaREG[18:26];
 
    //
    // Page Table Read Addressing
    //
 
-   wire  [0: 8] readAddr      = dp[18:26];
-
-`ifndef PAGE_FAIL_TEST
-
-   //
-   // This is the 'normal' Pager
-   //
-   // Two variants exist: one is optimized to use a QUARTUS dual port RAM
-   // and the other is generic which infers RAM from the HDL.
-   //
-
-`undef QUARTUS
-`ifdef QUARTUS
-
-   //
-   // The Page Table Dual Port Memory is configured as follows:
-   //
-   //   Port A: 256x32  (write port)
-   //   Part B: 512x16  (read  port)
-   //
-   // Note the actual memory required is x30 and x15. This is right justified
-   // into more standard 32-bit and 16-bit memories. Bit 15 and bit 31 are just
-   // padding and are not used.
-
-   wire [16: 0] readData;
-   wire [31: 0] writeData  = pageSWEEP ? 32'b0 : {2{1'b0, pageVALID, pageWRITEABLE, pageCACHEABLE, vmaUSER, pageADDRI}};
-   wire [ 3: 0] byteEnable = {{2{pageSWEEP | writeSel}}, {2{pageSWEEP | !writeSel}}};
-
-   //
-   // Must use SYNCRAM in True Dual-Port Mode to implement the Page Memory
-   //
-
-   altsyncram_component #(
-      .operation_mode           ("DUAL_PORT"),                  // Memory Mode
-      .intended_device_family   ("Cyclone V"),                  // Famility for simulation
-      .lpm_type                 ("altsyncram"),                 // Type of memory for simulation
-      .power_up_uninitialized   ("FALSE"),                      // No initialization
-      .byte_size                (8),                            // For byte-enables
-//
-      .numwords_a               (256),                          // Port A: Words of Memory
-      .width_a                  ( 32),                          // Port A: Data width
-      .widthad_a                (  8),                          // Port A: Address width
-      .width_byteena_a          (  4),                          // Port A: Byte enable width
-      .address_aclr_b           ("NONE"),                       // Port A: No need to clear address registers
-      .clock_enable_input_a     ("BYPASS"),                     // Port A: Clock enable mode
-//
-      .numwords_b               (512),                          // Port B: Words of Memory
-      .width_b                  ( 16),                          // Port B: Data width
-      .widthad_b                (  8),                          // Port B: Address width
-      .address_reg_b            ("CLOCK0"),                     // Port B: Select clock for address reg
-      .clock_enable_input_b     ("BYPASS"),                     // Port B:
-      .outdata_aclr_b           ("NONE"),                       // Port B:
-      .clock_enable_output_b    ("BYPASS"),                     // Port B
-      .outdata_reg_b            ("UNREGISTERED"),               // Port B:
-      .rdcontrol_reg_b          ("CLOCK0"),                     // Port B: Select clock for control reg
-      .read_during_write_mode_mixed_ports("DONT_CARE")
-   ) pageTABLE (
-      .clock0                   (clk),                          // Clock input
-      .clock1                   (1'b1),                         // Not used
-      .aclr0                    (1'b0),                         // Not used
-      .aclr1                    (1'b0),                         // Not used
-      .clocken0                 (1'b1),                         // Not used
-      .clocken1                 (1'b1),                         // Not used
-      .clocken2                 (1'b1),                         // Not used
-      .clocken3                 (1'b1),                         // Not used
-      .eccstatus                (),                             // Not used
-//
-      .address_a                (writeAddr),                    // Port A: Address input (8 bits)
-      .data_a                   (writeData),                    // Port A: Data input (32 bits)
-      .byteena_a                (byteEnable),                   // Port A: Byte enables (4 bits)
-      .wren_a                   (clken & pageWRITE),            // Port A: Write enable
-      .rden_a                   (1'b1),                         // Port A: Read enable (port is write-only)
-      .q_a                      (),                             // Port A: Data output (port is write-only)
-      .addressstall_a           (1'b0),                         // Port A: Address stall (not used)
-//
-      .address_b                (readAddr),                     // Port B: Address input (9 bits)
-      .data_b                   (16'b0),                        // Port B: Data input (port is read-only)
-      .byteena_b                ({4{1'b1}}),                    // Port B: Byte enables (not used)
-      .wren_b                   (1'b0),                         // Port B: Write enable (port is read-only)
-      .rden_b                   (clken & vmaEN),                // Port B: Read enable
-      .q_b                      (readData),                     // Port b: Data output (16-bits)
-      .addressstall_b           (1'b0)                          // Port B: Address stall (not used)
-   );
-
-   always @*
-     begin
-        {pageFLAGS, pageADDR} <= readData[14:0];
-     end
-
-`else // !`ifdef QUARTUS
+   wire [ 0: 8] readAddr  = dp[18:26];
 
    //
    // Page Table
@@ -335,8 +244,6 @@ module PAGER (
    //   DPM6/E146
    //   DPM6/E176
    //   DPM6/E192
-   //
-
    //
    //  The page table is built as two separate 256x15 memories, one for the
    //  even half (VMA bit 18 = 0, pages 000-377) and one for the odd half
@@ -374,12 +281,14 @@ module PAGER (
    //
 
 `ifndef SYNTHESIS
+
    initial
      for (int i = 0; i < 256; i++)
        begin
           pageTABLE0[i] = 0;
           pageTABLE1[i] = 0;
        end
+
 `endif
 
    //
@@ -422,72 +331,6 @@ module PAGER (
 
    always @*
      {pageFLAGS, pageADDR} = readSel ? readData1 : readData0;
-
-`endif // !`ifdef QUARTUS
-
-`else // !`ifndef PAGE_FAIL_TEST
-
-   //
-   // Page Fail Test 'Pager'.
-   //
-   // This version of the Pager is deliberately broken so as to force a page
-   // failure on every memory access.  It is used to stress test the PAGE FAIL
-   // logic and the interface to the microcode.
-   //
-   // To accomplish this, the pager stores the entire VMA associated with the
-   // page fill.  The page translation is only valid for that single access.
-   // When the VMA is modified (next instruction or next address), the page
-   // translation is returned as invalid.  This will force the microcode to
-   // reload the Pager.
-   //
-
-   reg [14:35] pageVMA;
-   reg [0 :14] pageTABLE;
-
-   always @(posedge clk)
-     begin
-        if (rst)
-          begin
-             pageVMA   <= 0;
-             pageTABLE <= 0;
-             pageFLAGS <= 0;
-             pageADDR  <= 0;
-          end
-
-        //
-        // Page Table Write
-        //
-
-        else if (clken & pageWRITE)
-          begin
-             if (pageSWEEP)
-               begin
-                  pageVMA   <= 0;
-                  pageTABLE <= 0;
-               end
-             else
-               begin
-                  pageVMA   <= vmaREG[14:35];
-                  pageTABLE <= {pageVALID, pageWRITEABLE, pageCACHEABLE, vmaUSER, pageADDRI};
-               end
-          end
-
-        //
-        // Page Table Read
-        //  If the VMA has changed, invalidate the Page Valid flag. Otherwise
-        //  lookup the paging.
-        //
-
-        else if (clken & vmaEN)
-          begin
-             if (`vmaADDR(dp) != pageVMA)
-               {pageFLAGS, pageADDR} <= 0;
-             else
-               {pageFLAGS, pageADDR} <= pageTABLE;
-          end
-     end
-
-`endif // !`ifndef PAGE_FAIL_TEST
 
    //
    // Test only
