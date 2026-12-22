@@ -4,7 +4,6 @@
 
 create_clock -period "1.0 MHz"  [get_ports HPS_I2C0_SCL]
 create_clock -period "1.0 MHz"  [get_ports HPS_I2C1_SCL]
-create_clock -period "20.0 MHz" [get_ports SD_SCLK]
 create_clock -period "50.0 MHz" [get_ports FPGA_CLK1_50]
 create_clock -period "60.0 MHz" [get_ports HPS_USB_CLK]
 
@@ -18,25 +17,17 @@ create_clock -period "60.0 MHz" [get_ports HPS_USB_CLK]
 #set_output_delay -clock altera_reserved_tck 3             [get_ports altera_reserved_tdo]
 
 #
-# SDHC Card
+# SD Card detect and write protect
 #
 
-set_input_delay  -clock SD_SCLK -clock_fall 3 [get_ports SD_MISO]
-set_output_delay -clock SD_SCLK 3             [get_ports SD_MOSI]
-set_output_delay -clock SD_SCLK 3             [get_ports SD_SS_N]
 set_false_path   -from                        [get_ports SD_CD]
 set_false_path   -from                        [get_ports SD_WP]
-
-#
-#
-#
-#
 
 # soc_system:u0|KS10:ks10|clkT[1]
 # soc_system:u0|KS10:ks10|clkT[2]
 # soc_system:u0|KS10:ks10|clkT[3]
 # soc_system:u0|KS10:ks10|clkT[4]
-
+ 
 ##
 ## PLL Clocks
 ##
