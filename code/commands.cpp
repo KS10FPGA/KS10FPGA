@@ -5069,7 +5069,7 @@ bool command_t::cmdRD(int argc, char *argv[]) {
             ks10_t::addr_t addr = parseOctal(argv[2]);
             unsigned int   len  = parseOctal(argv[3]);
             for (unsigned int i = 0; i < len; i++) {
-                ks10_t::data_t data = ks10_t::readMem(addr);
+                ks10_t::data_t data = ks10_t::readIO(addr);
                 if (ks10_t::nxmnxd()) {
                     printf("rd io: IO access failed with NXM\n");
                 } else {
