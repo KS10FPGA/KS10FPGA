@@ -149,7 +149,7 @@ module KS10 (
    // Clock
    //
 
-   wire [1:4] clkT;
+   logic [1:4] clkT;
 
 `ifdef SYNTHESIS
 
