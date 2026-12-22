@@ -2223,83 +2223,18 @@ bool command_t::cmdEX(int argc, char *argv[]) {
 //!
 
 void fixDSDZA(void) {
+    static const ks10_t::data_t dlytbl[16] = {
+        0320000, 0200000, 0134000, 0120000,     //   50,   75,  110,  134
+        0100000, 0042000, 0020000, 0010000,     //  150,  300,  600, 1200
+        0006000, 0005000, 0004000, 0003000,     // 1800, 2000, 2400, 3600
+        0002000, 0001500, 0001000, 0000400,     // 4800, 7200, 9600, 19.2K
+    };
 
-    ks10_t::writeMem(035650, 010000);    // 50
-    ks10_t::writeMem(035651, 010000);    // 75
-    ks10_t::writeMem(035652, 010000);    // 110
-    ks10_t::writeMem(035653, 010000);    // 134`
-    ks10_t::writeMem(035654, 010000);    // 150
-    ks10_t::writeMem(035655, 010000);    // 300
-    ks10_t::writeMem(035656, 010000);    // 600
-    ks10_t::writeMem(035657, 010000);    // 1200
-    ks10_t::writeMem(035660, 010000);    // 1800
-    ks10_t::writeMem(035661, 010000);    // 2000
-    ks10_t::writeMem(035662, 010000);    // 2400
-    ks10_t::writeMem(035663, 010000);    // 3600
-    ks10_t::writeMem(035664, 010000);    // 4800
-    ks10_t::writeMem(035665, 010000);    // 7200
-    ks10_t::writeMem(035666, 010000);    // 9600
-    ks10_t::writeMem(035667, 010000);    // 19.2K
+    for (unsigned int i = 0; i < 16; i++) {
+        ks10_t::writeMem(035650 + i, dlytbl[i] * 8);
+    }
+
     printf("KS10: Patched DSDZA diagnostic.\n");
-}
-
-//!
-//! \brief
-//!    Patch the DSKAC diagnostic.
-//!
-
-void fixDSKAC(void) {
-
-#if 0
-
-    ks10_t::data_t data;
-    ks10_t::addr_t addr;
-
-    //
-    // Create UPT (400000-777000)
-    //
-
-    data = 0540400540401;
-    for (addr = 0200; addr <= 0400; addr++) {
-        ks10_t::writeMem(addr, data);
-        data += 02000002;
-    }
-
-    //
-    // Create EPT (340000-377000)
-    //
-
-    data = 0540340540341;
-    for (addr = 0400; addr <= 0420; addr++) {
-        ks10_t::writeMem(addr, data);
-        data += 02000002;
-    }
-
-    //
-    // Create EPT (000000-337000)
-    //
-
-    data = 0540000540001;
-    for (addr = 0600; addr <= 0757; addr++) {
-        ks10_t::writeMem(addr, data);
-        data += 02000002;
-    }
-
-#else
-
-    ks10_t::addr_t addr = 020000;
-
-    ks10_t::writeMem(000600, 0540000540001);                    // Page Table (000000-001777) (for temp addr)
-    ks10_t::writeMem(000610, 0540020540021);                    // Page Table (020000-021777)
-    ks10_t::writeMem(000614, 0540030540031);                    // Page Table (030000-031777)
-    ks10_t::writeMem(000615, 0540032540033);                    // Page Table (032000-033777)
-
-#endif
-
-    ks10_t::writeMem(addr++, (ks10_t::opWREBR << 18) | 020000); // WREBR 20000
-    ks10_t::writeMem(addr++, (ks10_t::opJRST  << 18) | 030000); // JRST  30000
-    printf("KS10: Patched DSKAC diagnostic.\n");
-
 }
 
 //!
@@ -2490,8 +2425,6 @@ bool command_t::cmdGO(int argc, char *argv[]) {
 
         if (strncasecmp("diag/dsdza.sav", argv[index + 1], 10) == 0) {
             fixDSDZA();
-        } else if (strncasecmp("diag/dskac.sav", argv[index + 1], 10) == 0) {
-            fixDSKAC();
         }
     } else if (((argc == 1) && (index == 0)) || ((argc == 2) && (index == 1))) {
         ;
@@ -5128,9 +5061,21 @@ bool command_t::cmdRD(int argc, char *argv[]) {
             ks10_t::addr_t addr = parseOctal(argv[2]);
             ks10_t::data_t data = ks10_t::readIO(addr);
             if (ks10_t::nxmnxd()) {
-                printf("rd mem: IO access failed with NXM\n");
+                printf("rd io: IO access failed with NXM\n");
             } else {
                 printf("%06llo: %012llo\n", addr, data);
+            }
+        } else if (argc == 4) {
+            ks10_t::addr_t addr = parseOctal(argv[2]);
+            unsigned int   len  = parseOctal(argv[3]);
+            for (unsigned int i = 0; i < len; i++) {
+                ks10_t::data_t data = ks10_t::readMem(addr);
+                if (ks10_t::nxmnxd()) {
+                    printf("rd io: IO access failed with NXM\n");
+                } else {
+                    printf("%06llo: %012llo\n", addr, data);
+                }
+                addr++;
             }
         } else {
             printf("rd io: unrecognized command\n");
