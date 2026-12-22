@@ -726,49 +726,66 @@ module DUPLINE (
    localparam [7:0] SYN = 8'h96;        // DDCMP sync character
 
    //
-   // Bit rate
+   // Bit timing
    //
-   // lineCLK toggles every 'div' clocks.
+   // A fractional N divider makes the bit rates exact on average.  Each
+   // carry toggles lineCLK, so the carry rate is twice the bit rate.  Each
+   // edge is within one clock of where it should be.
    //
-   // Cast to a number of bits.  Quartus 18.1 accepts a cast to the name of a
-   // variable, such as div'(), but gives the wrong value without a warning.
+   // The increments use integer arithmetic.  Quartus 18.1 gives the value 1,
+   // without a warning, for a real expression that uses a parameter name.
    //
 
-   localparam integer FRQ = `CLKFRQ;
+   localparam integer CLKDIV = 2;       // Carries per bit
 
-   reg [15:0] div;
+   localparam [63:0] INCR_00 = (((64'd1 << 32) * CLKDIV *    9600 + `CLKFRQ / 2) / `CLKFRQ);   // 0
+   localparam [63:0] INCR_01 = (((64'd1 << 32) * CLKDIV *   19200 + `CLKFRQ / 2) / `CLKFRQ);   // 1
+   localparam [63:0] INCR_02 = (((64'd1 << 32) * CLKDIV *   38400 + `CLKFRQ / 2) / `CLKFRQ);   // 2
+   localparam [63:0] INCR_03 = (((64'd1 << 32) * CLKDIV *   56000 + `CLKFRQ / 2) / `CLKFRQ);   // 3
+   localparam [63:0] INCR_04 = (((64'd1 << 32) * CLKDIV *   64000 + `CLKFRQ / 2) / `CLKFRQ);   // 4
+   localparam [63:0] INCR_05 = (((64'd1 << 32) * CLKDIV *  128000 + `CLKFRQ / 2) / `CLKFRQ);   // 5
+   localparam [63:0] INCR_06 = (((64'd1 << 32) * CLKDIV *  256000 + `CLKFRQ / 2) / `CLKFRQ);   // 6
+   localparam [63:0] INCR_07 = (((64'd1 << 32) * CLKDIV *  500000 + `CLKFRQ / 2) / `CLKFRQ);   // 7
+   localparam [63:0] INCR_08 = (((64'd1 << 32) * CLKDIV * 1000000 + `CLKFRQ / 2) / `CLKFRQ);   // 8
 
-   always @*
+   reg [31:0] incr;
+
+   always @(posedge clk)
      begin
         case (lineSPEED)
-          4'd1 : div = 16'(FRQ / (2 *   19200));
-          4'd2 : div = 16'(FRQ / (2 *   38400));
-          4'd3 : div = 16'(FRQ / (2 *   56000));
-          4'd4 : div = 16'(FRQ / (2 *   64000));
-          4'd5 : div = 16'(FRQ / (2 *  128000));
-          4'd6 : div = 16'(FRQ / (2 *  256000));
-          4'd7 : div = 16'(FRQ / (2 *  500000));
-          4'd8 : div = 16'(FRQ / (2 * 1000000));
-        default: div = 16'(FRQ / (2 *    9600));
+          4'd0   : incr <= INCR_00[31:0];
+          4'd1   : incr <= INCR_01[31:0];
+          4'd2   : incr <= INCR_02[31:0];
+          4'd3   : incr <= INCR_03[31:0];
+          4'd4   : incr <= INCR_04[31:0];
+          4'd5   : incr <= INCR_05[31:0];
+          4'd6   : incr <= INCR_06[31:0];
+          4'd7   : incr <= INCR_07[31:0];
+          4'd8   : incr <= INCR_08[31:0];
+          default: incr <= INCR_00[31:0];
         endcase
      end
 
-   reg [15:0] count;
+   //
+   // Fractional N divider
+   //
+
+   reg [31:0] accum;
+   reg        carry;
 
    always @(posedge clk)
      begin
         if (rst | !lineEN)
           begin
-             count   <= 0;
-             lineCLK <= 0;
-          end
-        else if (count == 0)
-          begin
-             count   <= div - 1'b1;
-             lineCLK <= !lineCLK;
+             {carry, accum} <= 33'b0;
+             lineCLK        <= 0;
           end
         else
-          count <= count - 1'b1;
+          begin
+             {carry, accum} <= {1'b0, accum} + {1'b0, incr};
+             if (carry)
+               lineCLK <= !lineCLK;
+          end
      end
 
    //
@@ -777,7 +794,7 @@ module DUPLINE (
    // the rising edge.
    //
 
-   wire lineRISE = lineEN & (count == 0) & !lineCLK;
+   wire lineRISE = lineEN & carry & !lineCLK;
 
    //
    // TX FIFO
