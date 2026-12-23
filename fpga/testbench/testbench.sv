@@ -876,6 +876,26 @@ module testbench;
         ucTEST;
 `endif
 
+`ifdef SIM_UCITS
+        //
+        // SIM_UCITS: run the ITS microcode.  Build with CROM_DAT set to the
+        // ITS microcode and set the microcode addresses that the CPU
+        // hardware uses, as the console uc --load command does.  The IO
+        // set-up above has let the KS10 out of reset and the microcode has
+        // already halted, so reset it again: the start below then catches
+        // the startup halt.
+        //
+
+        key.get(1);
+        conWRITE32(addrREGSTATUS, statRESET);
+        conWRITE32(32'h4000_00d4, 32'o0070);    // NICOND-FETCH
+        conWRITE32(32'h4000_00d8, 32'o3553);    // STRTIO
+        conWRITE32(32'h4000_00dc, 32'o3517);    // J after the PI10 LOAD PI
+        conWRITE32(32'h4000_00e0, 32'o0255);    // J after the XJEN LOAD PI
+        key.put(1);
+        $display("[%11.3f] KS10: ITS microcode addresses set", $time/1.0e3);
+`endif
+
         //
         // Write to Control/Status Register
         // Release RESET and set RUN.
