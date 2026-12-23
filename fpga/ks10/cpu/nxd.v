@@ -57,6 +57,7 @@ module NXD (
       input  wire         clk,                  // Clock
       input  wire         rst,                  // Reset
       input  wire [0:107] crom,                 // Control ROM Data
+      input  wire [0: 11] ucSTRTIO,             // Microcode address of STRTIO
       input  wire [0: 35] cpuADDRO,             // Bus Address
       input  wire         cpuREQO,              // CPU Bus Request
       input  wire         cpuACKI,              // CPU Bus Acknowledge
@@ -106,6 +107,9 @@ module NXD (
    // Microcode address 3726 is executed at the end if
    // the WRU cycle.
    //
+   // 3726 is STRTIO in the DEC microcode; the console sets the address for
+   // other microcode.
+   //
 
    reg wruDONE;
 
@@ -114,7 +118,7 @@ module NXD (
         if (rst)
           wruDONE  <= 0;
         else
-          wruDONE <= (crom[0:11] == 12'o3726);
+          wruDONE <= (crom[0:11] == ucSTRTIO);
      end
 
    //

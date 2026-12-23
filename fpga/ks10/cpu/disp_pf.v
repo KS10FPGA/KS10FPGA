@@ -105,6 +105,7 @@ module DISP_PF (
       input  wire          rst,         // Reset
       input  wire          clken,       // Clock Enable
       input  wire [ 0:107] crom,        // Control ROM Data
+      input  wire [ 0: 11] ucFETCH,     // Microcode address of NICOND-FETCH
       input  wire [ 0: 35] drom,        // Dispatch ROM Data
       input  wire [ 0: 35] dp,          // Datapath
       input  wire [ 0: 35] vmaREG,      // Virtual Memory Register
@@ -179,10 +180,11 @@ module DISP_PF (
      end
 
    //
-   // Micro-instruction 0110 is the instruction fetch.
+   // A jump to NICOND-FETCH is the instruction fetch.  NICOND-FETCH is 0110 in
+   // the DEC microcode; the console sets the address for other microcode.
    //
 
-   wire fetchCYCLE    = (crom[0:11] == 12'o0110);
+   wire fetchCYCLE    = (crom[0:11] == ucFETCH);
 
    //
    // APR flags interface

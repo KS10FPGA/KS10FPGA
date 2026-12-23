@@ -79,6 +79,7 @@ module BUS (
       input  wire          rst,         // Reset
       input  wire [ 0: 35] dp,          // Data path
       input  wire [ 0:107] crom,        // Control ROM Data
+      input  wire [ 0: 11] ucSTRTIO,    // Microcode address of STRTIO
       input  wire [ 0: 35] vmaREG,      // VMA Register
       input  wire [ 0:  3] pageFLAGS,   // Page Flags
       input  wire [16: 26] pageADDR,    // Page Address
@@ -148,6 +149,9 @@ module BUS (
    // VECTOR cycle and be arbitrated independantly.  This takes a clock cycle
    // off of the end of the WRU cycle.
    //
+   // The WRU cycle ends with a call to STRTIO, which is 3726 in the DEC
+   // microcode; the console sets the address for other microcode.
+   //
 
    reg addr3666;
    always @(posedge clk)
@@ -155,7 +159,7 @@ module BUS (
         if (rst)
           addr3666 <= 0;
         else
-          addr3666 <= (crom[0:11] == 12'o3726);
+          addr3666 <= (crom[0:11] == ucSTRTIO);
      end
 
    //

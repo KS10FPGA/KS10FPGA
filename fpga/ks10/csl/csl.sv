@@ -265,6 +265,15 @@ module CSL (
       input  wire          lpSETOFFLN,  // LP26 Set offline
       input  wire  [ 0:12] lpOFFDBG,    // LP26 Debug: why it last went offline
       output logic         lpONLINE,    // LP26 Status
+      // Microcode
+      output logic         cslUCWR,     // CROM write
+      output logic [ 0: 11] cslUCADDR,  // CROM address
+      output logic [ 0:107] cslUCDATA,  // CROM write data
+      input  wire  [ 0:107] cpuUCDATA,  // CROM read data
+      output logic [ 0: 11] cslUCFETCH, // Microcode address of NICOND-FETCH
+      output logic [ 0: 11] cslUCSTRTIO,// Microcode address of STRTIO
+      output logic [ 0: 11] cslUCPIOFF0,// Microcode address after the PI10 LOAD PI
+      output logic [ 0: 11] cslUCPIOFF1,// Microcode address after the XJEN LOAD PI
       // Interface
       rpcslbus.csl         rpDATA,      // RP Interface
       mtcslbus.csl         mtDATA,      // MT Interface
@@ -421,6 +430,7 @@ module CSL (
    logic [0:35] regBRMR2;       // 0xa8: Breakpoint Mask Register #2
    logic [0:35] regBRAR3;       // 0xb0: Breakpoint Address Register #3
    logic [0:35] regBRMR3;       // 0xb8: Breakpoint Mask Register #3
+                                // 0xc0-0xe0: Microcode registers (see below)
                                 // 0xf8: Firmware Version Register (read-only
 
    always_ff @(posedge clk)
@@ -679,6 +689,15 @@ module CSL (
                     8'hb4   : axiRDATA <= {28'b0, regBRAR3[0:3]};    // Breakpoint Address Register #3 (HI)
                     8'hb8   : axiRDATA <= regBRMR3[4:35];            // Breakpoint Mask Register #3
                     8'hbc   : axiRDATA <= {28'b0, regBRMR3[0:3]};    // Breakpoint Mask Register #3    (HI)
+                    8'hc0   : axiRDATA <= cpuUCDATA[76:107];         // CROM read data [76:107]
+                    8'hc4   : axiRDATA <= cpuUCDATA[44: 75];         // CROM read data [44: 75]
+                    8'hc8   : axiRDATA <= cpuUCDATA[12: 43];         // CROM read data [12: 43]
+                    8'hcc   : axiRDATA <= {20'b0, cpuUCDATA[0:11]};  // CROM read data [ 0: 11]
+                    8'hd0   : axiRDATA <= {20'b0, cslUCADDR};        // CROM address
+                    8'hd4   : axiRDATA <= {20'b0, cslUCFETCH};       // Microcode address of NICOND-FETCH
+                    8'hd8   : axiRDATA <= {20'b0, cslUCSTRTIO};      // Microcode address of STRTIO
+                    8'hdc   : axiRDATA <= {20'b0, cslUCPIOFF0};      // Microcode address after the PI10 LOAD PI
+                    8'he0   : axiRDATA <= {20'b0, cslUCPIOFF1};      // Microcode address after the XJEN LOAD PI
                     8'hf8   : axiRDATA <= regFVER[32:63];            // Firmware Version Register
                     8'hfc   : axiRDATA <= regFVER[ 0:31];            // Firmware Version Register (HI)
                     default : axiRDATA <= 32'b0;
@@ -696,6 +715,59 @@ module CSL (
 
    wire rdPULSE = axiARREADY & axiARVALID & !axiRVALID;
    wire wrPULSE = axiAWREADY & axiAWVALID &  axiWVALID & axiWREADY;
+
+   //
+   // Microcode Registers (0xc0-0xe0)
+   //
+   // Details
+   //  These load other microcode (for example the ITS microcode) into the
+   //  Control ROM.  The console writes them with full 32-bit writes, only
+   //  while the KS10 is halted, and resets the KS10 afterwards.
+   //
+   //  0xc0-0xcc  CROM data, bits [76:107], [44:75], [12:43] and [0:11].
+   //             A write sets the data to be written; a read returns the
+   //             CROM word at the CROM address.
+   //  0xd0       CROM address, bits 11:0.  Bit 31 set in a write also writes
+   //             the data at that address.
+   //  0xd4-0xe0  The microcode addresses that the RTL looks for: NICOND-FETCH,
+   //             STRTIO, and the addresses after the PI10 and XJEN LOAD PI
+   //             microinstructions.  The power-up values are those of the DEC
+   //             microcode.
+   //
+
+   wire ucWRREG = wrPULSE & (axiAWADDR[7:5] == 3'b110);         // 0xc0-0xdc
+   wire ucWRE0  = wrPULSE & ({axiAWADDR[7:2], 2'b00} == 8'he0); // 0xe0
+
+   always_ff @(posedge clk)
+     begin
+        if (rst)
+          begin
+             cslUCWR     <= 0;
+             cslUCADDR   <= 0;
+             cslUCDATA   <= 0;
+             cslUCFETCH  <= 12'o0110;
+             cslUCSTRTIO <= 12'o3726;
+             cslUCPIOFF0 <= 12'o3673;
+             cslUCPIOFF1 <= 12'o0335;
+          end
+        else
+          begin
+             cslUCWR <= ucWRREG & ({axiAWADDR[4:2], 2'b00} == 5'h10) & axiWDATA[31];
+             if (ucWRREG)
+               case ({axiAWADDR[4:2], 2'b00})
+                 5'h00 : cslUCDATA[76:107] <= axiWDATA[31:0];
+                 5'h04 : cslUCDATA[44: 75] <= axiWDATA[31:0];
+                 5'h08 : cslUCDATA[12: 43] <= axiWDATA[31:0];
+                 5'h0c : cslUCDATA[ 0: 11] <= axiWDATA[11:0];
+                 5'h10 : cslUCADDR         <= axiWDATA[11:0];
+                 5'h14 : cslUCFETCH        <= axiWDATA[11:0];
+                 5'h18 : cslUCSTRTIO       <= axiWDATA[11:0];
+                 5'h1c : cslUCPIOFF0       <= axiWDATA[11:0];
+               endcase
+             if (ucWRE0)
+               cslUCPIOFF1 <= axiWDATA[11:0];
+          end
+     end
 
    //
    // CSL Outputs

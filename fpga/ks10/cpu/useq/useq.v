@@ -71,7 +71,11 @@ module USEQ (
       input  wire [0: 17] regIR,                // Instruction Register
       input  wire [0: 17] pcFLAGS,              // PC Flags
       input  wire [0: 35] drom,                 // Dispatch ROM Data
-      output wire [0:107] crom                  // Control ROM Data
+      output wire [0:107] crom,                 // Control ROM Data
+      input  wire         ucWR,                 // Console CROM write
+      input  wire [0: 11] ucADDR,               // Console CROM address
+      input  wire [0:107] ucDATAI,              // Console CROM write data
+      output wire [0:107] ucDATAO               // Console CROM read data
    );
 
    //
@@ -300,7 +304,11 @@ module USEQ (
       .clk      (clk),
       .clken    (clken),
       .addr     (addr),
-      .crom     (crom)
+      .crom     (crom),
+      .ucWR     (ucWR),
+      .ucADDR   (ucADDR),
+      .ucDATAI  (ucDATAI),
+      .ucDATAO  (ucDATAO)
    );
 
    //
