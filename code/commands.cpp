@@ -61,6 +61,7 @@
 #include "rh11.hpp"
 #include "tape.hpp"
 #include "dup11.hpp"
+#include "ucode.hpp"
 #include "vt100.hpp"
 #include "commands.hpp"
 
@@ -2574,6 +2575,7 @@ bool command_t::cmdHE(int, char *[]) {
         "  te: system timer enable\n"
         "  tp: system traps enable\n"
         "  tr: trace buffer control\n"
+        "  uc: load or verify the microcode\n"
         "  wr: write to memory and IO\n"
         "  zm: zero memory\n"
         "\n"
@@ -6216,6 +6218,295 @@ bool command_t::cmdTR(int argc, char *argv[]) {
 
 //!
 //! \brief
+//!    Choose the CPU serial number for a microcode load or verify.
+//!
+//! \details
+//!    The DEC microcode listing has a placeholder serial number (4097) that
+//!    crom.awk replaces when the FPGA is built.  Unless a serial number is
+//!    given, keep the one that is in the CROM now.
+//!
+//! \param uc
+//!    microcode from the listing.  The serial number word is changed.
+//!
+//! \param serial
+//!    serial number from the command line, or -1 if none was given.
+//!
+//! \returns
+//!    the serial number that was put in the microcode, or -1 if the
+//!    microcode was not changed.
+//!
+
+static long ucSerial(ucode_t &uc, long serial) {
+    bool force = (serial >= 0);
+    if (!force) {
+        uint32_t regs[4];
+        uint16_t cur[ucode_t::fields];
+        ks10_t::ucRead(ucode_t::serialADDR, regs);
+        ucode_t::fromRegs(regs, cur);
+        if (!ucode_t::isSerialWord(ucode_t::serialADDR, cur)) {
+            return -1;
+        }
+        serial = (cur[7] << 12) | cur[8];
+    }
+    return uc.setSerial(serial, force) ? serial : -1;
+}
+
+//!
+//! \brief
+//!    Compare the CROM and the microcode address registers with a listing.
+//!
+//! \returns
+//!    the number of differences.  The first few are printed.
+//!
+
+static unsigned int ucVerify(const ucode_t &uc) {
+    unsigned int errors = 0;
+    for (unsigned int addr = 0; addr < ucode_t::size; addr++) {
+        uint32_t regs[4];
+        uint16_t crom[ucode_t::fields];
+        ks10_t::ucRead(addr, regs);
+        ucode_t::fromRegs(regs, crom);
+        if (memcmp(crom, uc.word[addr], sizeof(crom)) != 0) {
+            if (errors < 8) {
+                printf("uc: CROM[%04o] is  ", addr);
+                for (unsigned int i = 0; i < ucode_t::fields; i++) {
+                    printf(" %04o", crom[i]);
+                }
+                printf("\n"
+                       "uc:     should be  ");
+                for (unsigned int i = 0; i < ucode_t::fields; i++) {
+                    printf(" %04o", uc.word[addr][i]);
+                }
+                printf("\n");
+            }
+            errors++;
+        }
+    }
+    for (unsigned int h = 0; h < ucode_t::numHOOKS; h++) {
+        unsigned int addr = ks10_t::ucHook(h);
+        if (addr != uc.hook[h]) {
+            printf("uc: %s address is %04o, should be %04o\n", ucode_t::hookName(h), addr, uc.hook[h]);
+            errors++;
+        }
+    }
+    return errors;
+}
+
+//!
+//! \brief
+//!    Microcode
+//!
+//! \details
+//!    The <b>UC</b> command loads the Control ROM (CROM) from a microcode
+//!    listing, compares the CROM with a listing, or prints a microword.
+//!
+//! \param [in] argc
+//!    Number of arguments.
+//!
+//! \param [in] argv
+//!    Array of pointers to the arguments.
+//!
+//! \returns
+//!    True if the interpreter should print a prompt after completion;
+//!    otherwise false.
+//!
+
+bool command_t::cmdUC(int argc, char *argv[]) {
+
+    const char *usage =
+        "\n"
+        "The \"uc\" command loads the KS10 microcode (the Control ROM) from a\n"
+        "microcode listing file, such as the DEC microcode cram4k.mcr or the ITS\n"
+        "microcode mcr.262.  The FPGA powers up with the DEC microcode.\n"
+        "\n"
+        "Usage: uc [--help] [--load=file | --verify=file | --read=addr] [--serial=n]\n"
+        "\n"
+        "uc with no options prints the microcode addresses that the CPU hardware uses.\n"
+        "\n"
+        "The uc options are:\n"
+        "\n"
+        "--help         Print help.\n"
+        "--load=file    Reset the KS10, load the microcode from the listing file,\n"
+        "               check it, and start the KS10 microcode (it halts).  The\n"
+        "               KS10 must be halted.\n"
+        "--verify=file  Compare the microcode with the listing file.\n"
+        "--read=addr    Print the microword at CROM address addr (octal).\n"
+        "--serial=n     CPU serial number (decimal) for the DEC microcode.  The\n"
+        "               default is to keep the serial number that is loaded now.\n"
+        "\n"
+        "The Dispatch ROM is not loaded.  The DEC and ITS microcode have the same\n"
+        "Dispatch ROM.\n"
+        "\n";
+
+    static const struct option options[] = {
+        {"help",   no_argument,       0, 0},  // 0
+        {"load",   required_argument, 0, 0},  // 1
+        {"verify", required_argument, 0, 0},  // 2
+        {"read",   required_argument, 0, 0},  // 3
+        {"serial", required_argument, 0, 0},  // 4
+        {0,        0,                 0, 0},  // 5
+    };
+
+    const char *loadFile   = NULL;
+    const char *verifyFile = NULL;
+    long        readAddr   = -1;
+    long        serial     = -1;
+
+    opterr = 0;
+    for (;;) {
+        int index = 0;
+        int ret = getopt_long(argc, argv, "", options, &index);
+        if (ret == -1) {
+            break;
+        } else if (ret == '?') {
+            printf("uc: unrecognized option: %s\n", argv[optind-1]);
+            return true;
+        } else {
+            char *end;
+            switch (index) {
+                case 0:
+                    printf(usage);
+                    return true;
+                case 1:
+                    loadFile = optarg;
+                    break;
+                case 2:
+                    verifyFile = optarg;
+                    break;
+                case 3:
+                    readAddr = strtol(optarg, &end, 8);
+                    if ((*end != 0) || (readAddr < 0) || (readAddr >= (long)ucode_t::size)) {
+                        printf("uc: bad CROM address \'%s\'\n", optarg);
+                        return true;
+                    }
+                    break;
+                case 4:
+                    serial = strtol(optarg, &end, 10);
+                    if ((*end != 0) || (serial < 0) || (serial >= 262144)) {
+                        printf("uc: bad serial number \'%s\'\n", optarg);
+                        return true;
+                    }
+                    break;
+            }
+        }
+    }
+
+    if (optind < argc) {
+        printf("uc: unexpected argument \'%s\'. Options start with \"--\".\n", argv[optind]);
+        return true;
+    }
+
+    if ((loadFile != NULL) + (verifyFile != NULL) + (readAddr >= 0) > 1) {
+        printf("uc: use only one of --load, --verify and --read\n");
+        return true;
+    }
+
+    //
+    // No options: print the microcode addresses
+    //
+
+    if ((loadFile == NULL) && (verifyFile == NULL) && (readAddr < 0)) {
+        for (unsigned int h = 0; h < ucode_t::numHOOKS; h++) {
+            printf("uc: %-14s address is %04o\n", ucode_t::hookName(h), ks10_t::ucHook(h));
+        }
+        return true;
+    }
+
+    //
+    // Print a microword
+    //
+
+    if (readAddr >= 0) {
+        uint32_t regs[4];
+        uint16_t crom[ucode_t::fields];
+        ks10_t::ucRead(readAddr, regs);
+        ucode_t::fromRegs(regs, crom);
+        printf("uc: CROM[%04lo] =", readAddr);
+        for (unsigned int i = 0; i < ucode_t::fields; i++) {
+            printf(" %04o", crom[i]);
+        }
+        printf("\n");
+        return true;
+    }
+
+    static ucode_t uc;
+    const char *file = loadFile ? loadFile : verifyFile;
+    if (!uc.read(file)) {
+        printf("uc: %s\n", uc.error.c_str());
+        return true;
+    }
+    long sn = ucSerial(uc, serial);
+    if ((serial >= 0) && (sn < 0)) {
+        printf("uc: %s has no DEC serial number word. --serial ignored.\n", file);
+    }
+
+    //
+    // Verify
+    //
+
+    if (verifyFile != NULL) {
+        unsigned int errors = ucVerify(uc);
+        if (errors == 0) {
+            printf("uc: the microcode matches %s (%u words)\n", file, uc.count);
+        } else {
+            printf("uc: %u differences from %s\n", errors, file);
+        }
+        return true;
+    }
+
+    //
+    // Load.  The KS10 must not be running.  Hold it reset while the CROM
+    // is written: the halt loop runs microcode too.
+    //
+
+    if (!ks10_t::halt() && !ks10_t::cpuReset()) {
+        printf("uc: the KS10 is running. Shut down the operating system and halt it first.\n");
+        return true;
+    }
+
+    ks10_t::cpuReset(true);
+
+    for (unsigned int addr = 0; addr < ucode_t::size; addr++) {
+        uint32_t regs[4];
+        ucode_t::toRegs(uc.word[addr], regs);
+        ks10_t::ucWrite(addr, regs);
+    }
+    for (unsigned int h = 0; h < ucode_t::numHOOKS; h++) {
+        ks10_t::ucHook(h, uc.hook[h]);
+    }
+
+    unsigned int errors = ucVerify(uc);
+    if (errors != 0) {
+        printf("uc: %u differences after loading %s. The KS10 is held reset.\n", errors, file);
+        return true;
+    }
+
+    printf("uc: loaded %u words from %s\n", uc.count, file);
+    for (unsigned int h = 0; h < ucode_t::numHOOKS; h++) {
+        printf("uc: %-14s address is %04o\n", ucode_t::hookName(h), uc.hook[h]);
+    }
+    if (sn >= 0) {
+        printf("uc: CPU serial number is %ld\n", sn);
+    }
+
+    //
+    // Start the microcode.  It initializes and halts.
+    //
+
+    ks10_t::cpuReset(false);
+    for (int i = 0; i < 1000; i++) {
+        if (ks10_t::halt()) {
+            printf("uc: the KS10 is halted\n");
+            return true;
+        }
+        usleep(1000);
+    }
+    printf("uc: the KS10 did not halt after reset\n");
+    return true;
+}
+
+//!
+//! \brief
 //!    Memory Write
 //!
 //! \details
@@ -6565,6 +6856,7 @@ bool command_t::execute(char * buf) {
         {"TE", &command_t::cmdTE},          // Timer enable
         {"TP", &command_t::cmdTP},          // Trap enable
         {"TR", &command_t::cmdTR},          // Trace
+        {"UC", &command_t::cmdUC},          // Microcode
         {"WR", &command_t::cmdWR},          // Simple memory write
         {"ZM", &command_t::cmdZM},          // Zero memory
         {"ZZ", &command_t::cmdZZ},          // Testing
