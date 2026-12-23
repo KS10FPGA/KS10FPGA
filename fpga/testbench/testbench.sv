@@ -622,6 +622,123 @@ module testbench;
    //
 
    wire haltLED = !LED_HALT_N;
+`ifdef SIM_UCTEST
+
+   //
+   // SIM_UCTEST: test the console microcode registers
+   //
+   // Details
+   //  Before the diagnostic starts, this checks the power-up values of the
+   //  microcode address registers, then writes the whole CROM through the
+   //  console port, first with the complement of the microcode and then with
+   //  the microcode, and reads it back each time.  The diagnostic then runs
+   //  on microcode that was written through the console port, which also
+   //  checks the bit order as the CPU sees it.  The console accesses take
+   //  the semaphore, because the tape model polls the console too.
+   //
+
+   localparam [31:0] addrUCDATA0   = 32'h4000_00c0,
+                     addrUCDATA1   = 32'h4000_00c4,
+                     addrUCDATA2   = 32'h4000_00c8,
+                     addrUCDATA3   = 32'h4000_00cc,
+                     addrUCADDR    = 32'h4000_00d0,
+                     addrUCFETCH   = 32'h4000_00d4,
+                     addrUCSTRTIO  = 32'h4000_00d8,
+                     addrUCPIOFF0  = 32'h4000_00dc,
+                     addrUCPIOFF1  = 32'h4000_00e0;
+
+   reg [0:107] ucFILE[0:4095];
+   integer     ucERRS;
+
+   task ucWRITE;
+      input [0: 11] addr;
+      input [0:107] word;
+      begin
+         key.get(1);
+         conWRITE32(addrUCDATA0, word[76:107]);
+         conWRITE32(addrUCDATA1, word[44: 75]);
+         conWRITE32(addrUCDATA2, word[12: 43]);
+         conWRITE32(addrUCDATA3, {20'b0, word[0:11]});
+         conWRITE32(addrUCADDR,  {1'b1, 19'b0, addr});
+         key.put(1);
+      end
+   endtask
+
+   task ucREAD;
+      input  [0: 11] addr;
+      output [0:107] word;
+      reg    [0: 31] d0, d1, d2, d3;
+      begin
+         key.get(1);
+         conWRITE32(addrUCADDR, {20'b0, addr});
+         conREAD32(addrUCDATA0, d0);
+         conREAD32(addrUCDATA1, d1);
+         conREAD32(addrUCDATA2, d2);
+         conREAD32(addrUCDATA3, d3);
+         key.put(1);
+         word = {d3[20:31], d2, d1, d0};
+      end
+   endtask
+
+   task ucCHECKREG;
+      input [31:0] addr;
+      input [0:11] expect12;
+      input [8*12:1] name;
+      reg   [0:31] d;
+      begin
+         key.get(1);
+         conREAD32(addr, d);
+         key.put(1);
+         if (d !== {20'b0, expect12})
+           begin
+              $display("[%11.3f] UCTEST: FAIL %0s = %o, expected %o", $time/1.0e3, name, d, expect12);
+              ucERRS = ucERRS + 1;
+           end
+      end
+   endtask
+
+   task ucTEST;
+      integer     i, pass, errs;
+      reg [0:107] word, want;
+      begin
+         ucERRS = 0;
+         $readmemh(`CROM_DAT, ucFILE);
+         ucCHECKREG(addrUCFETCH,  12'o0110, "NICOND-FETCH");
+         ucCHECKREG(addrUCSTRTIO, 12'o3726, "STRTIO");
+         ucCHECKREG(addrUCPIOFF0, 12'o3673, "PIOFF0");
+         ucCHECKREG(addrUCPIOFF1, 12'o0335, "PIOFF1");
+         $display("[%11.3f] UCTEST: Microcode address registers checked, %0d errors", $time/1.0e3, ucERRS);
+         for (pass = 0; pass < 2; pass = pass + 1)
+           begin
+              for (i = 0; i < 4096; i = i + 1)
+                ucWRITE(i, (pass == 0) ? ~ucFILE[i] : ucFILE[i]);
+              errs = 0;
+              for (i = 0; i < 4096; i = i + 1)
+                begin
+                   want = (pass == 0) ? ~ucFILE[i] : ucFILE[i];
+                   ucREAD(i, word);
+                   if (word !== want)
+                     begin
+                        if (errs < 10)
+                          $display("[%11.3f] UCTEST: FAIL CROM[%o] = %h, expected %h", $time/1.0e3, i[11:0], word, want);
+                        errs = errs + 1;
+                     end
+                end
+              $display("[%11.3f] UCTEST: Pass %0d (%0s): 4096 words written and read back, %0d errors",
+                       $time/1.0e3, pass + 1, (pass == 0) ? "complement" : "microcode", errs);
+              ucERRS = ucERRS + errs;
+           end
+         if (ucERRS != 0)
+           begin
+              $display("[%11.3f] UCTEST: FAILED with %0d errors", $time/1.0e3, ucERRS);
+              $finish;
+           end
+         $display("[%11.3f] UCTEST: Passed.  Starting the diagnostic on microcode written by the console.", $time/1.0e3);
+      end
+   endtask
+
+`endif
+
    integer    fd_cty;
    reg [0:35] temp;
    reg [0:63] temp64;
@@ -743,6 +860,21 @@ module testbench;
         $display("[%11.3f] KS10: FVR  is \"%c%c%c%c %c%c%c%c\".", $time/1.0e3,
                  temp64[56:63], temp64[48:55], temp64[40:47], temp64[32:39],
                  temp64[24:31], temp64[16:23], temp64[ 8:15], temp64[ 0: 7]);
+
+`ifdef SIM_UCTEST
+        //
+        // Test the console microcode registers with the KS10 reset, as the
+        // console does when it loads microcode.  The IO set-up above has let
+        // the KS10 out of reset, so reset it again.  This comes after the IO
+        // set-up because the testbench's RH11 accesses go unacknowledged if
+        // they come this long after power-up.
+        //
+
+        key.get(1);
+        conWRITE32(addrREGSTATUS, statRESET);
+        key.put(1);
+        ucTEST;
+`endif
 
         //
         // Write to Control/Status Register
