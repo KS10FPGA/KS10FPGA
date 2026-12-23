@@ -65,11 +65,29 @@ module LPPCTR (
    //  M8587/LPD4/E52
    //
 
+   reg lpDECREQ;
+   always @(posedge clk)
+     begin
+        if (rst)
+          lpDECREQ <= 0;
+        else
+          lpDECREQ <= csrbWRITE & lpDATAI[0];
+     end
+
+   //
+   //  The same CSRB write that selects the page counter test (CSRB[TEST])
+   //  usually also sets the decrement bit (CSRB[0]).  The test mode decode
+   //  comes from the CSRB register, which is loaded at the end of the write
+   //  clock, so the decrement is taken from the clock after the write, when
+   //  the register holds the new test mode.  (On the LP20 the register is
+   //  loaded early in the Unibus write and the count happens at its end.)
+   //
+
    reg lpDECPCTR;
    always @*
      begin
         if (lpTESTPCTR)
-          lpDECPCTR <= csrbWRITE & lpDATAI[0];
+          lpDECPCTR <= lpDECREQ;
         else
           lpDECPCTR <= lpTOF;
      end
@@ -77,8 +95,6 @@ module LPPCTR (
    //
    // Edge detect decrements
    //
-   //   The magic page decrement test above may decrement multiple times depending
-   //   on the REQ/ACK timing of the csrbWRITE.
 
    reg lastDECR;
    always @(posedge clk)

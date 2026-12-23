@@ -89,7 +89,14 @@ module KMCMAINT (
    // Bit 13: CRAMWR
    //
 
-   wire kmcCRAMWR  = sel0WRITE & devHIBYTE & `kmcMAINT_CRAMWR(kmcDATAI);
+   logic kmcCRAMWR;
+   always_ff @(posedge clk)
+     begin
+        if (rst | kmcINIT)
+          kmcCRAMWR <= 0;
+        else
+          kmcCRAMWR <= sel0WRITE & devHIBYTE & `kmcMAINT_CRAMWR(kmcDATAI);
+     end
 
    //
    // Bit 12: LU STEP

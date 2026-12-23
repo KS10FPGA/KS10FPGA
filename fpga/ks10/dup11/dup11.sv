@@ -137,8 +137,8 @@ module DUP11 (
    // Read/Write Decoding
    //
 
-   wire dupREAD  = /*FIXME: unibus.devREQI & */devREAD  & devIO & devPHYS & !devWRU & !devVECT & (devDEV == dupDEV);
-   wire dupWRITE = /*FIXME: unibus.devREQI & */devWRITE & devIO & devPHYS & !devWRU & !devVECT & (devDEV == dupDEV);
+   wire dupREAD  = unibus.devREQI & devREAD  & devIO & devPHYS & !devWRU & !devVECT & (devDEV == dupDEV);
+   wire dupWRITE = unibus.devREQI & devWRITE & devIO & devPHYS & !devWRU & !devVECT & (devDEV == dupDEV);
    wire vectREAD = unibus.devREQI & devREAD  & devIO & devPHYS & !devWRU &  devVECT & (devDEV == dupDEV);
 
    //

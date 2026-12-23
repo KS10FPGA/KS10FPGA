@@ -126,8 +126,8 @@ module KMC11 (
    // Read/Write Decoding
    //
 
-   wire kmcREAD  = /* FIXME: unibus.devREQI & */ devREAD  & devIO & devPHYS & !devWRU & !devVECT & (devDEV == kmcDEV);
-   wire kmcWRITE = /* FIXME: unibus.devREQI & */ devWRITE & devIO & devPHYS & !devWRU & !devVECT & (devDEV == kmcDEV);
+   wire kmcREAD  = unibus.devREQI & devREAD  & devIO & devPHYS & !devWRU & !devVECT & (devDEV == kmcDEV);
+   wire kmcWRITE = unibus.devREQI & devWRITE & devIO & devPHYS & !devWRU & !devVECT & (devDEV == kmcDEV);
    wire vectREAD = unibus.devREQI & devREAD  & devIO & devPHYS & !devWRU &  devVECT & (devDEV == kmcDEV);
 
    //

@@ -127,8 +127,8 @@
    // Read/Write Decoding
    //
 
-   wire dzREAD   = /*FIXME: unibus.devREQI & */devREAD  & devIO & devPHYS & !devWRU & !devVECT & (devDEV == dzDEV);
-   wire dzWRITE  = /*FIXME: unibus.devREQI & */devWRITE & devIO & devPHYS & !devWRU & !devVECT & (devDEV == dzDEV);
+   wire dzREAD   = unibus.devREQI & devREAD  & devIO & devPHYS & !devWRU & !devVECT & (devDEV == dzDEV);
+   wire dzWRITE  = unibus.devREQI & devWRITE & devIO & devPHYS & !devWRU & !devVECT & (devDEV == dzDEV);
    //
    // The vector read must be qualified with this device's request.  The
    // UBA requests a vector only from the highest priority interrupting

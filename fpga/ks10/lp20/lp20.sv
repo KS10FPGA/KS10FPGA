@@ -140,8 +140,8 @@ module LP20 (
    // Read/Write Decoding
    //
 
-   wire lpREAD   = /* FIXME: unibus.devREQI & */ devREAD  & devIO & devPHYS & !devWRU & !devVECT & (devDEV == lpDEV);
-   wire lpWRITE  = /* FIXME: unibus.devREQI & */ devWRITE & devIO & devPHYS & !devWRU & !devVECT & (devDEV == lpDEV);
+   wire lpREAD   = unibus.devREQI & devREAD  & devIO & devPHYS & !devWRU & !devVECT & (devDEV == lpDEV);
+   wire lpWRITE  = unibus.devREQI & devWRITE & devIO & devPHYS & !devWRU & !devVECT & (devDEV == lpDEV);
    wire vectREAD = unibus.devREQI & devREAD  & devIO & devPHYS & !devWRU &  devVECT & (devDEV == lpDEV);
 
    //
