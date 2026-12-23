@@ -20,6 +20,13 @@
 //!    - PIOFF0:       the J field of the first LOAD PI word after PI10.
 //!    - PIOFF1:       the J field of the first LOAD PI word after XJEN.
 //!
+//!    Microcode for a KS10 with a 2K word control store (addresses 0000 to
+//!    3777 only, like the ITS microcode) is loaded into both halves of the
+//!    4K CROM.  A 2K machine only decodes 11 address bits and the hardware
+//!    page fail address (7777 here) reaches the page fail handler at 3777.
+//!    Dispatches and skips only change the low bits of the J field, so 2K
+//!    microcode reaches the upper half only through a page fail.
+//!
 //!    The Dispatch ROM (DROM) is not loaded.  The DEC and ITS microcode have
 //!    the same DROM.
 //!
@@ -69,6 +76,7 @@ class ucode_t {
     public:
 
         static const unsigned int size   = 4096;    //!< CROM words
+        static const unsigned int half   = 2048;    //!< 2K control store words
         static const unsigned int fields = 9;       //!< 12-bit fields per microword
 
         //!
@@ -87,6 +95,7 @@ class ucode_t {
         uint16_t     word[size][fields];            //!< CROM contents (field 0 is J)
         bool         used[size];                    //!< Word is in the listing
         unsigned int count;                         //!< Number of words in the listing
+        bool         is2K;                          //!< 2K microcode, loaded twice
         unsigned int hook[numHOOKS];                //!< Hook addresses
         std::string  error;                         //!< Why read() failed
 
@@ -119,6 +128,7 @@ class ucode_t {
             memset(word, 0, sizeof(word));
             memset(used, 0, sizeof(used));
             count = 0;
+            is2K = false;
             error.clear();
             words.clear();
             labels.clear();
@@ -182,6 +192,21 @@ class ucode_t {
             if (count == 0) {
                 error = std::string(filename) + " has no microcode";
                 return false;
+            }
+
+            //
+            // 2K microcode: copy it into the upper half of the CROM
+            //
+
+            is2K = true;
+            for (unsigned int addr = half; addr < size; addr++) {
+                if (used[addr]) {
+                    is2K = false;
+                    break;
+                }
+            }
+            if (is2K) {
+                memcpy(word[half], word[0], half * sizeof(word[0]));
             }
 
             //
@@ -281,6 +306,9 @@ class ucode_t {
             }
             word[serialADDR][7] = (serial >> 12) & 07777;
             word[serialADDR][8] = (serial >>  0) & 07777;
+            if (is2K) {
+                memcpy(word[serialADDR + half], word[serialADDR], sizeof(word[0]));
+            }
             return true;
         }
 

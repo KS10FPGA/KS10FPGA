@@ -6334,6 +6334,9 @@ bool command_t::cmdUC(int argc, char *argv[]) {
         "--serial=n     CPU serial number (decimal) for the DEC microcode.  The\n"
         "               default is to keep the serial number that is loaded now.\n"
         "\n"
+        "Microcode for a 2K word control store (such as ITS) is loaded into both\n"
+        "halves of the CROM, so that page fails reach its page fail handler at 3777.\n"
+        "\n"
         "The Dispatch ROM is not loaded.  The DEC and ITS microcode have the same\n"
         "Dispatch ROM.\n"
         "\n";
@@ -6482,6 +6485,9 @@ bool command_t::cmdUC(int argc, char *argv[]) {
     }
 
     printf("uc: loaded %u words from %s\n", uc.count, file);
+    if (uc.is2K) {
+        printf("uc: 2K microcode, loaded into both halves of the CROM\n");
+    }
     for (unsigned int h = 0; h < ucode_t::numHOOKS; h++) {
         printf("uc: %-14s address is %04o\n", ucode_t::hookName(h), uc.hook[h]);
     }
