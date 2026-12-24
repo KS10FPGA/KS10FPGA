@@ -90,7 +90,7 @@ module DEBUG (
    always @(posedge clk)
      begin
         if (rst)
-          lastVMA = 0;
+          lastVMA = $time;      // the KS10 can be reset long after power-up
         else if (vmaLOAD)
           lastVMA = $time;
      end
@@ -103,7 +103,7 @@ module DEBUG (
    always @(posedge clk)
      begin
         if (rst)
-          lastIR = 0;
+          lastIR = $time;       // the KS10 can be reset long after power-up
         else if (regsLOAD)
           lastIR = $time;
 

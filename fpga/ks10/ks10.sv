@@ -255,6 +255,14 @@ module KS10 (
    wire         cslMEM512K;             // Console Limit memory to 512K words
    wire         cslINTR;                // Console Interrupt to KS10
    wire         cslINTRO;               // KS10 Interrupt to Console
+   wire         cslUCWR;                // Console CROM write
+   wire [ 0: 11] cslUCADDR;             // Console CROM address
+   wire [ 0:107] cslUCDATA;             // Console CROM write data
+   wire [ 0:107] cpuUCDATA;             // Console CROM read data
+   wire [ 0: 11] cslUCFETCH;            // Microcode address of NICOND-FETCH
+   wire [ 0: 11] cslUCSTRTIO;           // Microcode address of STRTIO
+   wire [ 0: 11] cslUCPIOFF0;           // Microcode address after the PI10 LOAD PI
+   wire [ 0: 11] cslUCPIOFF1;           // Microcode address after the XJEN LOAD PI
 
    //
    // CPU Signals
@@ -475,6 +483,15 @@ module KS10 (
       .cslKSSPEED       (cslKSSPEED),
       .cslINTRI         (cslINTR),
       .cslINTRO         (cslINTRO),
+      // Microcode
+      .cslUCWR          (cslUCWR),
+      .cslUCADDR        (cslUCADDR),
+      .cslUCDATA        (cslUCDATA),
+      .cpuUCDATA        (cpuUCDATA),
+      .cslUCFETCH       (cslUCFETCH),
+      .cslUCSTRTIO      (cslUCSTRTIO),
+      .cslUCPIOFF0      (cslUCPIOFF0),
+      .cslUCPIOFF1      (cslUCPIOFF1),
       // Trace
       .regsLOAD         (regsLOAD),
       .vmaLOAD          (vmaLOAD)
@@ -559,6 +576,15 @@ module KS10 (
       .lpSETOFFLN       (lpSETOFFLN),
       .lpOFFDBG         (lpOFFDBG),
       .lpONLINE         (lpONLINE),
+      // Microcode
+      .cslUCWR          (cslUCWR),
+      .cslUCADDR        (cslUCADDR),
+      .cslUCDATA        (cslUCDATA),
+      .cpuUCDATA        (cpuUCDATA),
+      .cslUCFETCH       (cslUCFETCH),
+      .cslUCSTRTIO      (cslUCSTRTIO),
+      .cslUCPIOFF0      (cslUCPIOFF0),
+      .cslUCPIOFF1      (cslUCPIOFF1),
       .mtDATA           (mtCSLDATA),
       .rpDATA           (rpCSLDATA),
       .brDATA           (brCSLDATA),

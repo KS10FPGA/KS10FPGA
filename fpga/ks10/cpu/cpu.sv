@@ -62,6 +62,15 @@ module CPU (
       input  wire          cslCACHEEN,  // Enable Cache
       input  wire          cslKSSPEED,  // Run at KS10 speed
       input  wire          cslINTRI,    // Console Interrupt to CPU
+      // Microcode
+      input  wire          cslUCWR,     // Console CROM write
+      input  wire  [ 0: 11] cslUCADDR,  // Console CROM address
+      input  wire  [ 0:107] cslUCDATA,  // Console CROM write data
+      output logic [ 0:107] cpuUCDATA,  // Console CROM read data
+      input  wire  [ 0: 11] cslUCFETCH, // Microcode address of NICOND-FETCH
+      input  wire  [ 0: 11] cslUCSTRTIO,// Microcode address of STRTIO
+      input  wire  [ 0: 11] cslUCPIOFF0,// Microcode address after the PI10 LOAD PI
+      input  wire  [ 0: 11] cslUCPIOFF1,// Microcode address after the XJEN LOAD PI
       output logic         cslINTRO,    // CPU Interrupt to Console
       output logic [ 0:35] cpuADDRO,    // CPU Addr and Flags
       output logic         cpuHALT,     // CPU Halt Status
@@ -324,6 +333,7 @@ module CPU (
       .rst              (rst),
       .clken            (clkenDP),
       .crom             (crom),
+      .ucFETCH          (cslUCFETCH),
       .drom             (drom),
       .dp               (dp),
       .vmaREG           (vmaREG),
@@ -345,6 +355,7 @@ module CPU (
       .rst              (rst),
       .dp               (dp),
       .crom             (crom),
+      .ucSTRTIO         (cslUCSTRTIO),
       .vmaREG           (vmaREG),
       .pageFLAGS        (pageFLAGS),
       .pageADDR         (pageADDR),
@@ -470,6 +481,9 @@ module CPU (
       .rst              (rst),
       .clken            (clkenEX),
       .crom             (crom),
+      .ucFETCH          (cslUCFETCH),
+      .ucPIOFF0         (cslUCPIOFF0),
+      .ucPIOFF1         (cslUCPIOFF1),
       .dp               (dp),
       .aprINTR          (aprINTR),
       .ubaINTR          (cpuBUS.busINTRI),
@@ -524,7 +538,11 @@ module CPU (
       .regIR            (regIR),
       .pcFLAGS          (pcFLAGS),
       .drom             (drom),
-      .crom             (crom)
+      .crom             (crom),
+      .ucWR             (cslUCWR),
+      .ucADDR           (cslUCADDR),
+      .ucDATAI          (cslUCDATA),
+      .ucDATAO          (cpuUCDATA)
    );
 
    //
@@ -535,6 +553,7 @@ module CPU (
       .clk              (clkT[1]),
       .rst              (rst),
       .crom             (crom),
+      .ucSTRTIO         (cslUCSTRTIO),
       .cpuADDRO         (cpuBUS.busADDRO),
       .cpuREQO          (cpuBUS.busREQO),
       .cpuACKI          (cpuBUS.busACKI),

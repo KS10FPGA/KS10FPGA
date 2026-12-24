@@ -162,6 +162,7 @@ class ks10_t {
             regBRMR2Offset   = 0xa8,                    //!< Breakpoint Mask Register #2
             regBRAR3Offset   = 0xb0,                    //!< Breakpoint Address Register #3
             regBRMR3Offset   = 0xb8,                    //!< Breakpoint Mask Register #3
+            regUCOffset      = 0xc0,                    //!< Microcode (CROM) Registers
             regVERSOffset    = 0xf8,                    //!< FPGA Version Register
         };
 
@@ -448,6 +449,24 @@ class ks10_t {
         static void testRegs(void);
         static void printMTDEBUG(void);
         static void printRPDEBUG(void);
+
+        //
+        // Microcode (CROM) access.  A microword is 108 bits, held as
+        // data[0] = bits 76:107, data[1] = bits 44:75, data[2] = bits 12:43
+        // and data[3] = bits 0:11 (right justified).
+        //
+
+        enum uchook_t : unsigned int {
+            ucFETCH  = 0,                               //!< NICOND-FETCH address
+            ucSTRTIO = 1,                               //!< STRTIO address
+            ucPIOFF0 = 2,                               //!< J after the PI10 LOAD PI
+            ucPIOFF1 = 3,                               //!< J after the XJEN LOAD PI
+        };
+
+        static void ucWrite(unsigned int addr, const uint32_t data[4]);
+        static void ucRead(unsigned int addr, uint32_t data[4]);
+        static unsigned int ucHook(unsigned int hook);
+        static void ucHook(unsigned int hook, unsigned int addr);
         static void printHaltStatusWord(void);
         static void printHaltStatusBlock(void);
         static void checkFirmware(void);
@@ -516,6 +535,7 @@ class ks10_t {
         static volatile       addr_t   *regBRAR3;               //!< Breakpoint Address Register #3
         static volatile       addr_t   *regBRMR3;               //!< Breakpoint Mask Register #3
         static          const char     *regVers;                //!< Firmware Version Register
+        static volatile       uint32_t *regUC;                  //!< Microcode (CROM) Registers
 
         //
         // Low level interface functions

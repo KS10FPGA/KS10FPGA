@@ -73,6 +73,7 @@ class command_t {
         bool cmdTE(int argc, char *argv[]);
         bool cmdTP(int argc, char *argv[]);
         bool cmdTR(int argc, char *argv[]);
+        bool cmdUC(int argc, char *argv[]);
         bool cmdWR(int argc, char *argv[]);
         bool cmdZM(int argc, char *argv[]);
         bool cmdZZ(int argc, char *argv[]);

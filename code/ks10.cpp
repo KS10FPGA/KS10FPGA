@@ -79,6 +79,7 @@ volatile ks10_t::addr_t *ks10_t::regBRAR2;              //!< Breakpoint Address 
 volatile ks10_t::addr_t *ks10_t::regBRMR2;              //!< Breakpoint Mask Register #2
 volatile ks10_t::addr_t *ks10_t::regBRAR3;              //!< Breakpoint Address Register #3
 volatile ks10_t::addr_t *ks10_t::regBRMR3;              //!< Breakpoint Mask Register #3
+volatile uint32_t *ks10_t::regUC;                       //!< Microcode (CROM) Registers
 const char *ks10_t::regVers;                            //!< Firmware Version Register
 
 //!
@@ -154,6 +155,112 @@ ks10_t::ks10_t(bool debug) {
     regBRAR3   = reinterpret_cast<volatile       addr_t   *>(&fpgaAddrVirt[regBRAR3Offset]);    // Breakpoint Address Register
     regBRMR3   = reinterpret_cast<volatile       addr_t   *>(&fpgaAddrVirt[regBRMR3Offset]);    // Breakpoint Mask Register
     regVers    = reinterpret_cast<         const char     *>(&fpgaAddrVirt[regVERSOffset]);     // Firmware Version Register
+    regUC      = reinterpret_cast<volatile       uint32_t *>(&fpgaAddrVirt[regUCOffset]);       // Microcode (CROM) Registers
+}
+
+//!
+//! \brief
+//!    Write a microword to the Control ROM (CROM)
+//!
+//! \details
+//!    The CROM registers are:
+//!      regUC[0..3] - microword: bits 76:107, 44:75, 12:43 and 0:11
+//!      regUC[4]    - CROM address.  Writing it with bit 31 set writes the
+//!                    microword in regUC[0..3] to the CROM.  Writing it with
+//!                    bit 31 clear reads the CROM into regUC[0..3].
+//!      regUC[5..8] - microcode addresses used by the CPU hardware: see
+//!                    ucHook().
+//!
+//!    Write the CROM only while the KS10 is reset.
+//!
+//! \param addr
+//!    CROM address (0 to 4095)
+//!
+//! \param data
+//!    microword, as described in ks10.hpp
+//!
+//! \note
+//!    This function is thread safe.
+//!
+
+void ks10_t::ucWrite(unsigned int addr, const uint32_t data[4]) {
+    lockMutex();
+    regUC[0] = data[0];
+    regUC[1] = data[1];
+    regUC[2] = data[2];
+    regUC[3] = data[3] & 0xfff;
+    regUC[4] = 0x80000000 | (addr & 0xfff);
+    unlockMutex();
+}
+
+//!
+//! \brief
+//!    Read a microword from the Control ROM (CROM)
+//!
+//! \param addr
+//!    CROM address (0 to 4095)
+//!
+//! \param data
+//!    microword, as described in ks10.hpp
+//!
+//! \note
+//!    This function is thread safe.
+//!
+
+void ks10_t::ucRead(unsigned int addr, uint32_t data[4]) {
+    lockMutex();
+    regUC[4] = addr & 0xfff;
+    data[0] = regUC[0];
+    data[1] = regUC[1];
+    data[2] = regUC[2];
+    data[3] = regUC[3] & 0xfff;
+    unlockMutex();
+}
+
+//!
+//! \brief
+//!    Read a microcode address used by the CPU hardware
+//!
+//! \details
+//!    The CPU hardware watches for a few microcode addresses.  They power
+//!    up with the DEC microcode addresses and must be changed when other
+//!    microcode is loaded.
+//!
+//! \param hook
+//!    ucFETCH, ucSTRTIO, ucPIOFF0 or ucPIOFF1
+//!
+//! \returns
+//!    microcode address
+//!
+//! \note
+//!    This function is thread safe.
+//!
+
+unsigned int ks10_t::ucHook(unsigned int hook) {
+    lockMutex();
+    unsigned int ret = regUC[5 + (hook & 3)] & 0xfff;
+    unlockMutex();
+    return ret;
+}
+
+//!
+//! \brief
+//!    Set a microcode address used by the CPU hardware
+//!
+//! \param hook
+//!    ucFETCH, ucSTRTIO, ucPIOFF0 or ucPIOFF1
+//!
+//! \param addr
+//!    microcode address
+//!
+//! \note
+//!    This function is thread safe.
+//!
+
+void ks10_t::ucHook(unsigned int hook, unsigned int addr) {
+    lockMutex();
+    regUC[5 + (hook & 3)] = addr & 0xfff;
+    unlockMutex();
 }
 
 //!

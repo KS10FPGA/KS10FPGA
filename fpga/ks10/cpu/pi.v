@@ -60,6 +60,9 @@ module PI (
       input  wire         rst,          // Reset
       input  wire         clken,        // Clock enable
       input  wire [0:107] crom,         // Control ROM Data
+      input  wire [0: 11] ucFETCH,      // Microcode address of NICOND-FETCH
+      input  wire [0: 11] ucPIOFF0,     // Microcode address after the PI10 LOAD PI
+      input  wire [0: 11] ucPIOFF1,     // Microcode address after the XJEN LOAD PI
       input  wire [0: 35] dp,           // Data path
       input  wire [1:  7] aprINTR,      // Arithmetic Processor request
       input  wire [1:  7] ubaINTR,      // Unibus request
@@ -127,10 +130,13 @@ module PI (
    //  trace shows the path that leaked.  piDBGHALT is cleared by the next
    //  LOAD PI or reset.  Define NO_PI_WATCHDOG to remove it.
    //
+   //  The addresses are those of the DEC microcode (3673, 0335 and 0110);
+   //  the console sets them for other microcode.
+   //
 
 `ifndef NO_PI_WATCHDOG
    reg piOFFTMP;
-   wire tmpOFF = (`cromJ == 12'o3673) | (`cromJ == 12'o0335);
+   wire tmpOFF = (`cromJ == ucPIOFF0) | (`cromJ == ucPIOFF1);
 
    always @(posedge clk)
      begin
@@ -146,7 +152,7 @@ module PI (
                   piOFFTMP  <= tmpOFF;
                   piDBGHALT <= 0;
                end
-             else if (piOFFTMP & (`cromJ == 12'o0110))
+             else if (piOFFTMP & (`cromJ == ucFETCH))
                piDBGHALT <= 1;
           end
      end

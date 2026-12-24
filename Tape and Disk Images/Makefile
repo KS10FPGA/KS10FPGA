@@ -8,6 +8,7 @@ all:
 	make -C KS10\ Microcode
 	make -C TOPS10
 	make -C TOPS20
+	make -C ITS
 	make -C RED\ PACK\ 405A2
 
 clean :
@@ -15,6 +16,7 @@ clean :
 	make -C KS10\ Microcode clean
 	make -C TOPS10 clean
 	make -C TOPS20 clean
+	make -C ITS clean
 	make -C RED\ PACK\ 405A2 clean
 
 .PHONY: clean

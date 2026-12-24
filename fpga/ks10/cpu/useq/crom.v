@@ -9,6 +9,12 @@
 //   The Control ROM contains the executable microcode of the the
 //   microcontroller.
 //
+//   The console can write and read the Control ROM through a second port, so
+//   that other microcode (for example the ITS microcode) can be loaded without
+//   rebuilding the FPGA.  It is initialized with the microcode that was built
+//   into the FPGA.  The console only writes it while the KS10 is halted, and
+//   resets the KS10 afterwards.
+//
 // Note
 //   Although all the DEC KS10 12-bit (4096 words of ROM) microcode addressing,
 //   DEC only implemented 2048 words of ROM.   This implementation supports all
@@ -59,7 +65,12 @@ module CROM (
       input  wire         clk,          // Clock
       input  wire         clken,        // Clock Enable
       input  wire [0: 11] addr,         // Address
-      output reg  [0:107] crom          // Output Data
+      output reg  [0:107] crom,         // Output Data
+      // Console port
+      input  wire         ucWR,         // Console write
+      input  wire [0: 11] ucADDR,       // Console address
+      input  wire [0:107] ucDATAI,      // Console write data
+      output reg  [0:107] ucDATAO       // Console read data
    );
 
    //
@@ -126,6 +137,17 @@ module CROM (
      begin
         if (clken)
           crom <= CROM[addr];
+     end
+
+   //
+   // Console port
+   //
+
+   always @(posedge clk)
+     begin
+        if (ucWR)
+          CROM[ucADDR] <= ucDATAI;
+        ucDATAO <= CROM[ucADDR];
      end
 
 endmodule
