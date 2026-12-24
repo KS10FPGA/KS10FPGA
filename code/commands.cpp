@@ -2572,6 +2572,7 @@ bool command_t::cmdHE(int, char *[]) {
         "  si: single step instruction(s)\n"
         "  sh: shutdown monitor\n"
         "  st: start program execution at address\n"
+        "  tc: Initialize TCU controller\n"
         "  te: system timer enable\n"
         "  tp: system traps enable\n"
         "  tr: trace buffer control\n"
@@ -5907,6 +5908,114 @@ bool command_t::cmdST(int argc, char *argv[]) {
 
 //!
 //! \brief
+//!   TCU Interface
+//!
+//! \details
+//!   This function controls the TCU function of the computer.
+//!
+//! \param [in] argc
+//!   Number of arguments.
+//!
+//! \param [in] argv
+//!   Array of pointers to the arguments.
+//!
+//! \returns
+//!   True always.
+//!
+
+bool command_t::cmdTC(int argc, char *argv[]) {
+
+    const ks10_t::addr_t addr =  03760770;
+
+    const char *usage =
+        "\n"
+        "The \"tc\" commands controls the TCU interface.\n"
+        "\n"
+        "Usage: tc {--pr | --print} {{--rd, --read} | {--wr, --write}}\n"
+        "  --pr, --print : Print results\n"
+        "  --rd, --read  : Read results from TCU chip\n"
+        "  ==wr, --write : Write results to TCU chip\n"
+        "\n";
+
+    static const struct option options[] = {
+        {"help",    no_argument, 0, 0},  // 0
+        {"rd",      no_argument, 0, 0},  // 1
+        {"read",    no_argument, 0, 0},  // 2
+        {"wr",      no_argument, 0, 0},  // 3
+        {"write",   no_argument, 0, 0},  // 4
+        {"pr",      no_argument, 0, 0},  // 5
+        {"print",   no_argument, 0, 0},  // 6
+        {0,         0,           0, 0},  // 7
+    };
+
+    //
+    // Process command line
+    //
+
+    opterr = 0;
+    int print = 0;
+
+    for (;;) {
+        int index = 0;
+        int ret = getopt_long(argc, argv, "", options, &index);
+        if (ret == -1) {
+            break;
+        } else if (ret == '?') {
+            printf("tc: unrecognized option: %s\n", argv[optind-1]);
+            return true;
+        } else {
+            unsigned int data1;
+            unsigned int data2;
+            unsigned int data3;
+            time_t ct = time(NULL);
+            struct tm *tptr = localtime(&ct);
+
+            switch(index) {
+                case 0:
+                    printf(usage);
+                    return true;
+                case 1:
+                case 2:
+                    data1 = ks10_t::readIO16(addr + 0);
+                    data2 = ks10_t::readIO16(addr + 2);
+                    data3 = ks10_t::readIO16(addr + 4);
+                    if (print)
+                        printf("TCU = YYYY=%04d, MM=%02d, DD=%02d, HH=%02d, MM=%02d, SS=%02d\n",
+                               ((data1 & 0177000) >> 9),        // Year
+                               ((data1 &    0740) >> 5),        // Month
+                               ((data1 &     037) >> 0),        // Day
+                               ((data2 &  017400) >> 8),        // Hours
+                               ((data2 &     077) >> 0),        // Min
+                               ((data3 &     077) >> 0));       // Sec
+                    return true;
+                case 3:
+                case 4:
+                    if (print)
+                        printf("TCU = YYYY=%04d, MM=%02d, DD=%02d, HH=%02d, MM=%02d, SS=%02d\n",
+                               tptr->tm_year,                   // Year
+                               tptr->tm_mon + 1,                // Month
+                               tptr->tm_mday,                   // Day
+                               tptr->tm_hour,                   // Hours
+                               tptr->tm_min,                    // Min
+                               tptr->tm_sec);                   // Sec
+                    ks10_t::writeIO16(addr + 0, (((tptr->tm_year)    & 0177) << 9) |
+                                                (((tptr->tm_mon + 1) &  017) << 5) |
+                                                (((tptr->tm_mday)    &  037)));
+                    ks10_t::writeIO16(addr + 2, (((tptr->tm_hour)    &  037) << 8) |
+                                                (((tptr->tm_min)     &  077)));
+                    ks10_t::writeIO16(addr + 4, (tptr->tm_sec) & 077);
+                    return true;
+                case 5:
+                case 6:
+                    print = 1;
+            }
+        }
+    }
+    return true;
+}
+
+//!
+//! \brief
 //!    Timer Enable
 //!
 //! \details
@@ -6851,14 +6960,15 @@ bool command_t::execute(char * buf) {
         {"HE", &command_t::cmdHE},          // Help
         {"HS", &command_t::cmdHS},          // Halt status
         {"LP", &command_t::cmdLP},          // LPxx configuration
-        {"MR", &command_t::cmdMR},
+        {"MR", &command_t::cmdMR},          // Memory resetg
         {"MT", &command_t::cmdMT},          // Magtape boot
         {"QU", &command_t::cmdQU},          // Quit
         {"RD", &command_t::cmdRD},          // Simple memory read
         {"RP", &command_t::cmdRP},          // RPxx Configuration
-        {"SH", &command_t::cmdSH},           // Escape to shell
+        {"SH", &command_t::cmdSH},          // Escape to shell
         {"SI", &command_t::cmdSI},          // Step instruction
         {"ST", &command_t::cmdST},          // Start
+        {"TC", &command_t::cmdTC},          // TCU interface
         {"TE", &command_t::cmdTE},          // Timer enable
         {"TP", &command_t::cmdTP},          // Trap enable
         {"TR", &command_t::cmdTR},          // Trace

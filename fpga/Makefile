@@ -134,11 +134,13 @@ DIAG_DIR        := $(TAPE_DIR)/KS10\ Diagnostics
 MICROCODE_DIR   := $(TAPE_DIR)/KS10\ Microcode
 REDPACK_DIR     := $(TAPE_DIR)/RED\ PACK\ 405A2
 TOPS10_DIR      := $(TAPE_DIR)/TOPS10
+TOPS20_DIR      := $(TAPE_DIR)/TOPS20
 
 DIAG_TAPE       := $(DIAG_DIR)/ks_diag_gs.tap
 REDPACK_TAPE    := $(REDPACK_DIR)/red405a2.tap.bz2
 REDPACK_DISK    := $(REDPACK_DIR)/red405a2.rp06.gz
 TOPS10_TAPE     := $(TOPS10_DIR)/tops10-1.4.tar.bz2
+TOPS20_DIR      := $(TOPS20_DIR)/tops20-rob.rp06.gz
 MICROCODE_TAPE  := $(MICROCODE_DIR)/CRAM4K_Microcode.tap.gz
 
 #
@@ -288,6 +290,7 @@ endif
 #   KMC11                       Include a KMC11 Microprocessor attached to UBA3
 #   DUP11                       Include a DUP11 Synchronous Interface attached to UBA3
 #   LP20                        Include a LP20/LP26 Printer Interface attached to UBA3
+#   TCU                         Include a TCU in the design attached to UBA3
 #   UBE1                        Include UBE1 Unibus Exerciser attached to UBA4
 #   UBE2                        Include UBE2 Unibus Exerciser attached to UBA4
 #   UBE3                        Include UBE3 Unibus Exerciser attached to UBA4
@@ -308,6 +311,7 @@ KS10_SYNDEVS := \
 	DZ11 \
 	DUP11 \
 	KMC11 \
+	TCU \
 	UBA4 \
 	UBE1 \
 	UBE2 \
@@ -455,6 +459,7 @@ RTL_FILES := \
 	ks10/mt/mtmr.sv \
 	ks10/mt/mttc.sv \
 	ks10/mt/mtctrl.sv \
+	ks10/tcu/tcu.sv \
 	ks10/trace/trace.sv \
 	ks10/uba/uba.sv \
 	ks10/uba/ubamr.sv \
@@ -566,6 +571,7 @@ INC_FILES := \
 	ks10/rpxx/rpxx.vh \
 	ks10/rpxx/sd/sdspi.vh \
 	ks10/rpxx/sd/sd.vh \
+	ks10/tcu/tcu.vh \
 	ks10/uba/uba.vh \
 	ks10/uba/ubamr.vh \
 	ks10/uba/ubasr.vh \
@@ -770,6 +776,14 @@ $(TESTBENCH)/dskb.rp06 : $(TOPS10_TAPE)
 
 $(TESTBENCH)/dskc.rp06 : $(TOPS10_TAPE)
 	tar -jxvf $(TOPS10_TAPE) dskc.dsk -O > $@
+
+#
+# The testbench needs TOPS-20 tops20-rob.rp06
+#
+
+$(TESTBENCH)/tops20-rob.rp06 : $(TOPS20_TAPE)
+	cp $(TOPS20_TAPE) top20-rob.rp06.gz > $@
+
 
 #
 # VSIM/QUESTA Simulation

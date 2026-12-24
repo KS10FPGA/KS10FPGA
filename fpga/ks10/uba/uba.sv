@@ -60,7 +60,7 @@ module UBA (
       input wire           rst,                         // Reset
       input wire           clk,                         // Clock
       ks10bus.device       ks10bus,                     // Backplane Bus
-      unibus.uba           unibus[1:5]                  // Unibus
+      unibus.uba           unibus[1:6]                  // Unibus
    );
 
    //
@@ -68,16 +68,16 @@ module UBA (
    //
 
    logic         devRESET;                              // Reset
-   logic         devACLO[1:5];                          // Power fail
-   logic [ 7: 4] devINTRI[1:5];                         // Interrupt in
-   logic         devREQI[1:5];                          // Request in
-   logic         devACKO[1:5];                          // Acknowledge out
-   logic [ 0:35] devADDRI[1:5];                         // Address in
-   logic [ 0:35] devDATAI[1:5];                         // Data in
-   logic         devREQO[1:5];                          // Request out
-   logic         devACKI[1:5];                          // Acknowledge in
-   logic [ 0:35] devADDRO[1:5];                         // Address out
-   logic [ 0:35] devDATAO[1:5];                         // Data out
+   logic         devACLO[1:6];                          // Power fail
+   logic [ 7: 4] devINTRI[1:6];                         // Interrupt in
+   logic         devREQI[1:6];                          // Request in
+   logic         devACKO[1:6];                          // Acknowledge out
+   logic [ 0:35] devADDRI[1:6];                         // Address in
+   logic [ 0:35] devDATAI[1:6];                         // Data in
+   logic         devREQO[1:6];                          // Request out
+   logic         devACKI[1:6];                          // Acknowledge in
+   logic [ 0:35] devADDRO[1:6];                         // Address out
+   logic [ 0:35] devDATAO[1:6];                         // Data out
 
    //
    // KS10 Backplane Bus Interface
@@ -532,21 +532,25 @@ module UBA (
           devREQO[3]  <= 0;
           devREQO[4]  <= 0;
           devREQO[5]  <= 0;
+          devREQO[6]  <= 0;
           devACKO[1]  <= 0;
           devACKO[2]  <= 0;
           devACKO[3]  <= 0;
           devACKO[4]  <= 0;
           devACKO[5]  <= 0;
+          devACKO[6]  <= 0;
           devADDRO[1] <= 0;
           devADDRO[2] <= 0;
           devADDRO[3] <= 0;
           devADDRO[4] <= 0;
           devADDRO[5] <= 0;
+          devADDRO[6] <= 0;
           devDATAO[1] <= 0;
           devDATAO[2] <= 0;
           devDATAO[3] <= 0;
           devDATAO[4] <= 0;
           devDATAO[5] <= 0;
+          devDATAO[6] <= 0;
           pageADDRI   <= 0;
           rpwDATA     <= 0;
           loopADDR    <= 0;
@@ -686,16 +690,19 @@ module UBA (
                 devREQO[3]  <= 1;
                 devREQO[4]  <= 1;
                 devREQO[5]  <= 1;
+                devREQO[6]  <= 1;
                 devADDRO[1] <= ks10bus.busADDRI;
                 devADDRO[2] <= ks10bus.busADDRI;
                 devADDRO[3] <= ks10bus.busADDRI;
                 devADDRO[4] <= ks10bus.busADDRI;
                 devADDRO[5] <= ks10bus.busADDRI;
+                devADDRO[6] <= ks10bus.busADDRI;
                 devDATAO[1] <= ks10bus.busDATAI;
                 devDATAO[2] <= ks10bus.busDATAI;
                 devDATAO[3] <= ks10bus.busDATAI;
                 devDATAO[4] <= ks10bus.busDATAI;
                 devDATAO[5] <= ks10bus.busDATAI;
+                devDATAO[6] <= ks10bus.busDATAI;
                 cntNXD      <= timeout;
                 state       <= stateCPUtoDEV;
              end
@@ -718,6 +725,8 @@ module UBA (
                   devREQO[4] <= 1;
                 else if (devINTRI[5][7])
                   devREQO[5] <= 1;
+                else if (devINTRI[6][7])
+                  devREQO[6] <= 1;
                 else if (devINTRI[1][6])
                   devREQO[1] <= 1;
                 else if (devINTRI[2][6])
@@ -728,6 +737,8 @@ module UBA (
                   devREQO[4] <= 1;
                 else if (devINTRI[5][6])
                   devREQO[5] <= 1;
+                else if (devINTRI[6][6])
+                  devREQO[6] <= 1;
                 else if (devINTRI[1][5])
                   devREQO[1] <= 1;
                 else if (devINTRI[2][5])
@@ -738,6 +749,8 @@ module UBA (
                   devREQO[4] <= 1;
                 else if (devINTRI[5][5])
                   devREQO[5] <= 1;
+                else if (devINTRI[6][5])
+                  devREQO[6] <= 1;
                 else if (devINTRI[1][4])
                   devREQO[1] <= 1;
                 else if (devINTRI[2][4])
@@ -748,12 +761,15 @@ module UBA (
                   devREQO[4] <= 1;
                 else if (devINTRI[5][4])
                   devREQO[5] <= 1;
+                else if (devINTRI[6][4])
+                  devREQO[6] <= 1;
                 cntNXD      <= timeout;
                 devADDRO[1] <= ks10bus.busADDRI;
                 devADDRO[2] <= ks10bus.busADDRI;
                 devADDRO[3] <= ks10bus.busADDRI;
                 devADDRO[4] <= ks10bus.busADDRI;
                 devADDRO[5] <= ks10bus.busADDRI;
+                devADDRO[6] <= ks10bus.busADDRI;
                 state       <= stateCPUtoVEC;
              end
 
@@ -775,16 +791,19 @@ module UBA (
                   devREQO[3]  <= 1;
                   devREQO[4]  <= 1;
                   devREQO[5]  <= 1;
+                  devREQO[6]  <= 1;
                   devADDRO[1] <= devADDRI[1];
                   devADDRO[2] <= devADDRI[1];
                   devADDRO[3] <= devADDRI[1];
                   devADDRO[4] <= devADDRI[1];
                   devADDRO[5] <= devADDRI[1];
+                  devADDRO[6] <= devADDRI[1];
                   devDATAO[1] <= devDATAI[1];
                   devDATAO[2] <= devDATAI[1];
                   devDATAO[3] <= devDATAI[1];
                   devDATAO[4] <= devDATAI[1];
                   devDATAO[5] <= devDATAI[1];
+                  devDATAO[6] <= devDATAI[1];
                   cntNXD      <= timeout;
                   state       <= stateDEVtoIO;
                end
@@ -820,16 +839,19 @@ module UBA (
                   devREQO[3]  <= 1;
                   devREQO[4]  <= 1;
                   devREQO[5]  <= 1;
+                  devREQO[6]  <= 1;
                   devADDRO[1] <= devADDRI[2];
                   devADDRO[2] <= devADDRI[2];
                   devADDRO[3] <= devADDRI[2];
                   devADDRO[4] <= devADDRI[2];
                   devADDRO[5] <= devADDRI[2];
+                  devADDRO[6] <= devADDRI[2];
                   devDATAO[1] <= devDATAI[2];
                   devDATAO[2] <= devDATAI[2];
                   devDATAO[3] <= devDATAI[2];
                   devDATAO[4] <= devDATAI[2];
                   devDATAO[5] <= devDATAI[2];
+                  devDATAO[6] <= devDATAI[2];
                   cntNXD      <= timeout;
                   state       <= stateDEVtoIO;
                end
@@ -865,16 +887,19 @@ module UBA (
                   devREQO[3]  <= 1;
                   devREQO[4]  <= 1;
                   devREQO[5]  <= 1;
+                  devREQO[6]  <= 1;
                   devADDRO[1] <= devADDRI[3];
                   devADDRO[2] <= devADDRI[3];
                   devADDRO[3] <= devADDRI[3];
                   devADDRO[4] <= devADDRI[3];
                   devADDRO[5] <= devADDRI[3];
+                  devADDRO[6] <= devADDRI[3];
                   devDATAO[1] <= devDATAI[3];
                   devDATAO[2] <= devDATAI[3];
                   devDATAO[3] <= devDATAI[3];
                   devDATAO[4] <= devDATAI[3];
                   devDATAO[5] <= devDATAI[3];
+                  devDATAO[6] <= devDATAI[3];
                   cntNXD      <= timeout;
                   state       <= stateDEVtoIO;
                end
@@ -910,16 +935,19 @@ module UBA (
                   devREQO[3]  <= 1;
                   devREQO[4]  <= 1;
                   devREQO[5]  <= 1;
+                  devREQO[6]  <= 1;
                   devADDRO[1] <= devADDRI[4];
                   devADDRO[2] <= devADDRI[4];
                   devADDRO[3] <= devADDRI[4];
                   devADDRO[4] <= devADDRI[4];
                   devADDRO[5] <= devADDRI[4];
+                  devADDRO[6] <= devADDRI[4];
                   devDATAO[1] <= devDATAI[4];
                   devDATAO[2] <= devDATAI[4];
                   devDATAO[3] <= devDATAI[4];
                   devDATAO[4] <= devDATAI[4];
                   devDATAO[5] <= devDATAI[4];
+                  devDATAO[6] <= devDATAI[4];
                   cntNXD      <= timeout;
                   state       <= stateDEVtoIO;
                end
@@ -955,16 +983,19 @@ module UBA (
                   devREQO[3]  <= 1;
                   devREQO[4]  <= 1;
                   devREQO[5]  <= 1;
+                  devREQO[6]  <= 1;
                   devADDRO[1] <= devADDRI[5];
                   devADDRO[2] <= devADDRI[5];
                   devADDRO[3] <= devADDRI[5];
                   devADDRO[4] <= devADDRI[5];
                   devADDRO[5] <= devADDRI[5];
+                  devADDRO[6] <= devADDRI[5];
                   devDATAO[1] <= devDATAI[5];
                   devDATAO[2] <= devDATAI[5];
                   devDATAO[3] <= devDATAI[5];
                   devDATAO[4] <= devDATAI[5];
                   devDATAO[5] <= devDATAI[5];
+                  devDATAO[6] <= devDATAI[5];
                   cntNXD      <= timeout;
                   state       <= stateDEVtoIO;
                end
@@ -978,6 +1009,54 @@ module UBA (
                   ks10bus.busDATAO <= devDATAI[5];
                   devSEL    <= 3'd5;
                   pageADDRI <= devADDRI[5];
+                  cntTMO    <= timeout;
+                  state     <= stateDEVtoMEM0;
+               end
+
+           //
+           // Device 6 is requesting IO or memory
+           //
+
+           else if (devREQI[6])
+
+             //
+             // Device 6 is requesting IO
+             //
+
+             if (`busIO(devADDRI[6]))
+               begin
+                  devSEL      <= 3'd5;
+                  devREQO[1]  <= 1;
+                  devREQO[2]  <= 1;
+                  devREQO[3]  <= 1;
+                  devREQO[4]  <= 1;
+                  devREQO[5]  <= 1;
+                  devREQO[6]  <= 1;
+                  devADDRO[1] <= devADDRI[6];
+                  devADDRO[2] <= devADDRI[6];
+                  devADDRO[3] <= devADDRI[6];
+                  devADDRO[4] <= devADDRI[6];
+                  devADDRO[5] <= devADDRI[6];
+                  devADDRO[6] <= devADDRI[6];
+                  devDATAO[1] <= devDATAI[6];
+                  devDATAO[2] <= devDATAI[6];
+                  devDATAO[3] <= devDATAI[6];
+                  devDATAO[4] <= devDATAI[6];
+                  devDATAO[5] <= devDATAI[6];
+                  devDATAO[6] <= devDATAI[6];
+                  cntNXD      <= timeout;
+                  state       <= stateDEVtoIO;
+               end
+
+             //
+             // Device 6 is requesting memory
+             //
+
+             else
+               begin
+                  ks10bus.busDATAO <= devDATAI[6];
+                  devSEL    <= 3'd5;
+                  pageADDRI <= devADDRI[6];
                   cntTMO    <= timeout;
                   state     <= stateDEVtoMEM0;
                end
@@ -996,6 +1075,7 @@ module UBA (
                 devREQO[3] <= 0;
                 devREQO[4] <= 0;
                 devREQO[5] <= 0;
+                devREQO[6] <= 0;
                 state      <= stateWAITBUSREQ;
              end
            else if (devACKI[2])
@@ -1007,6 +1087,7 @@ module UBA (
                 devREQO[3] <= 0;
                 devREQO[4] <= 0;
                 devREQO[5] <= 0;
+                devREQO[6] <= 0;
                 state      <= stateWAITBUSREQ;
              end
            else if (devACKI[3])
@@ -1018,6 +1099,7 @@ module UBA (
                 devREQO[3] <= 0;
                 devREQO[4] <= 0;
                 devREQO[5] <= 0;
+                devREQO[6] <= 0;
                 state      <= stateWAITBUSREQ;
              end
            else if (devACKI[4])
@@ -1029,6 +1111,7 @@ module UBA (
                 devREQO[3] <= 0;
                 devREQO[4] <= 0;
                 devREQO[5] <= 0;
+                devREQO[6] <= 0;
                 state      <= stateWAITBUSREQ;
              end
            else if (devACKI[5])
@@ -1040,6 +1123,19 @@ module UBA (
                 devREQO[3] <= 0;
                 devREQO[4] <= 0;
                 devREQO[5] <= 0;
+                devREQO[6] <= 0;
+                state      <= stateWAITBUSREQ;
+             end
+           else if (devACKI[6])
+             begin
+                ks10bus.busACKO  <= 1;
+                ks10bus.busDATAO <= devDATAI[6];
+                devREQO[1] <= 0;
+                devREQO[2] <= 0;
+                devREQO[3] <= 0;
+                devREQO[4] <= 0;
+                devREQO[5] <= 0;
+                devREQO[6] <= 0;
                 state      <= stateWAITBUSREQ;
              end
            else if (!ks10bus.busREQI)
@@ -1091,6 +1187,13 @@ module UBA (
                 devREQO[5]       <= 0;
                 state            <= stateWAITVECREQ;
              end
+           else if (devREQO[6] & devACKI[6])
+             begin
+                ks10bus.busACKO  <= 1;
+                ks10bus.busDATAO <= devDATAI[6];
+                devREQO[5]       <= 0;
+                state            <= stateWAITVECREQ;
+             end
            else if (cntNXD != 0)                // Was cntTMO, which the entry
              cntNXD <= cntNXD - 1'b1;           // to this state never loaded
            else
@@ -1123,13 +1226,14 @@ module UBA (
          stateDEVtoMEM1:
            if (ks10bus.busACKI)
              begin
-                ks10bus.busREQO         <= 0;
+                ks10bus.busREQO <= 0;
                 devACKO[devSEL] <= 1;
                 devDATAO[1]     <= ks10bus.busDATAI;
                 devDATAO[2]     <= ks10bus.busDATAI;
                 devDATAO[3]     <= ks10bus.busDATAI;
                 devDATAO[4]     <= ks10bus.busDATAI;
                 devDATAO[5]     <= ks10bus.busDATAI;
+                devDATAO[6]     <= ks10bus.busDATAI;
                 state           <= stateWAITDEVREQ;
              end
            else if (!devREQI[devSEL])
@@ -1171,6 +1275,7 @@ module UBA (
                    devREQO[3]       <= 0;
                    devREQO[4]       <= 0;
                    devREQO[5]       <= 0;
+                   devREQO[6]       <= 0;
                    state            <= stateWAITDEVREQ;
                 end
               else if (devACKI[2])
@@ -1182,6 +1287,7 @@ module UBA (
                    devREQO[3]       <= 0;
                    devREQO[4]       <= 0;
                    devREQO[5]       <= 0;
+                   devREQO[6]       <= 0;
                    state            <= stateWAITDEVREQ;
                 end
               else if (devACKI[3])
@@ -1193,6 +1299,7 @@ module UBA (
                    devREQO[3]       <= 0;
                    devREQO[4]       <= 0;
                    devREQO[5]       <= 0;
+                   devREQO[6]       <= 0;
                    state            <= stateWAITDEVREQ;
                 end
               else if (devACKI[4])
@@ -1204,6 +1311,7 @@ module UBA (
                    devREQO[3]       <= 0;
                    devREQO[4]       <= 0;
                    devREQO[5]       <= 0;
+                   devREQO[6]       <= 0;
                    state            <= stateWAITDEVREQ;
                 end
               else if (devACKI[5])
@@ -1215,6 +1323,19 @@ module UBA (
                    devREQO[3]       <= 0;
                    devREQO[4]       <= 0;
                    devREQO[5]       <= 0;
+                   devREQO[6]       <= 0;
+                   state            <= stateWAITDEVREQ;
+                end
+              else if (devACKI[6])
+                begin
+                   devACKO[devSEL]  <= 1;
+                   devDATAO[devSEL] <= devDATAI[6];
+                   devREQO[1]       <= 0;
+                   devREQO[2]       <= 0;
+                   devREQO[3]       <= 0;
+                   devREQO[4]       <= 0;
+                   devREQO[5]       <= 0;
+                   devREQO[6]       <= 0;
                    state            <= stateWAITDEVREQ;
                 end
               else if (!devREQI[devSEL])
@@ -1473,21 +1594,25 @@ module UBA (
                 devREQO[3]  <= 0;
                 devREQO[4]  <= 0;
                 devREQO[5]  <= 0;
+                devREQO[6]  <= 0;
                 devACKO[1]  <= 0;
                 devACKO[2]  <= 0;
                 devACKO[3]  <= 0;
                 devACKO[4]  <= 0;
                 devACKO[5]  <= 0;
+                devACKO[6]  <= 0;
                 devADDRO[1] <= 0;
                 devADDRO[2] <= 0;
                 devADDRO[3] <= 0;
                 devADDRO[4] <= 0;
                 devADDRO[5] <= 0;
+                devADDRO[6] <= 0;
                 devDATAO[1] <= 0;
                 devDATAO[2] <= 0;
                 devDATAO[3] <= 0;
                 devDATAO[4] <= 0;
                 devDATAO[5] <= 0;
+                devDATAO[6] <= 0;
                 devSEL      <= 0;
                 state       <= stateIDLE;
              end
@@ -1506,21 +1631,25 @@ module UBA (
                 devREQO[3]  <= 0;
                 devREQO[4]  <= 0;
                 devREQO[5]  <= 0;
+                devREQO[6]  <= 0;
                 devACKO[1]  <= 0;
                 devACKO[2]  <= 0;
                 devACKO[3]  <= 0;
                 devACKO[4]  <= 0;
                 devACKO[5]  <= 0;
+                devACKO[6]  <= 0;
                 devADDRO[1] <= 0;
                 devADDRO[2] <= 0;
                 devADDRO[3] <= 0;
                 devADDRO[4] <= 0;
                 devADDRO[5] <= 0;
+                devADDRO[6] <= 0;
                 devDATAO[1] <= 0;
                 devDATAO[2] <= 0;
                 devDATAO[3] <= 0;
                 devDATAO[4] <= 0;
                 devDATAO[5] <= 0;
+                devDATAO[6] <= 0;
                 devSEL      <= 0;
                 state       <= stateIDLE;
              end
@@ -1539,21 +1668,25 @@ module UBA (
                 devREQO[3]  <= 0;
                 devREQO[4]  <= 0;
                 devREQO[5]  <= 0;
+                devREQO[6]  <= 0;
                 devACKO[1]  <= 0;
                 devACKO[2]  <= 0;
                 devACKO[3]  <= 0;
                 devACKO[4]  <= 0;
                 devACKO[5]  <= 0;
+                devACKO[6]  <= 0;
                 devADDRO[1] <= 0;
                 devADDRO[2] <= 0;
                 devADDRO[3] <= 0;
                 devADDRO[4] <= 0;
                 devADDRO[5] <= 0;
+                devADDRO[6] <= 0;
                 devDATAO[1] <= 0;
                 devDATAO[2] <= 0;
                 devDATAO[3] <= 0;
                 devDATAO[4] <= 0;
                 devDATAO[5] <= 0;
+                devDATAO[6] <= 0;
                 devSEL      <= 0;
                 state       <= stateIDLE;
              end
@@ -1572,21 +1705,25 @@ module UBA (
                 devREQO[3]  <= 0;
                 devREQO[4]  <= 0;
                 devREQO[5]  <= 0;
+                devREQO[6]  <= 0;
                 devACKO[1]  <= 0;
                 devACKO[2]  <= 0;
                 devACKO[3]  <= 0;
                 devACKO[4]  <= 0;
                 devACKO[5]  <= 0;
+                devACKO[6]  <= 0;
                 devADDRO[1] <= 0;
                 devADDRO[2] <= 0;
                 devADDRO[3] <= 0;
                 devADDRO[4] <= 0;
                 devADDRO[5] <= 0;
+                devADDRO[6] <= 0;
                 devDATAO[1] <= 0;
                 devDATAO[2] <= 0;
                 devDATAO[3] <= 0;
                 devDATAO[4] <= 0;
                 devDATAO[5] <= 0;
+                devDATAO[6] <= 0;
                 devSEL      <= 0;
                 state       <= stateIDLE;
              end
@@ -1605,21 +1742,25 @@ module UBA (
               devREQO[3]  <= 0;
               devREQO[4]  <= 0;
               devREQO[5]  <= 0;
+              devREQO[6]  <= 0;
               devACKO[1]  <= 0;
               devACKO[2]  <= 0;
               devACKO[3]  <= 0;
               devACKO[4]  <= 0;
               devACKO[5]  <= 0;
+              devACKO[6]  <= 0;
               devADDRO[1] <= 0;
               devADDRO[2] <= 0;
               devADDRO[3] <= 0;
               devADDRO[4] <= 0;
               devADDRO[5] <= 0;
+              devADDRO[6] <= 0;
               devDATAO[1] <= 0;
               devDATAO[2] <= 0;
               devDATAO[3] <= 0;
               devDATAO[4] <= 0;
               devDATAO[5] <= 0;
+              devDATAO[6] <= 0;
               devSEL      <= 0;
               state       <= stateIDLE;
            end
@@ -1636,7 +1777,7 @@ module UBA (
 
    genvar i;
    generate
-      for (i = 1; i <= 5; i++)
+      for (i = 1; i <= 6; i++)
         begin : loop
            assign devACLO[i]  = unibus[i].devACLO;      // Power fail
            assign devREQI[i]  = unibus[i].devREQO;      // Request out
@@ -1772,9 +1913,13 @@ module UBA (
               $display("[%11.3f] VECMON: UBA%0d dev%0d gave vector %06o Addr=%012o",
                        $time/1.0e3, ubaNUM, i, devDATAI[i][18:35], ks10bus.busADDRI);
 `endif
-          if (!(devREQO[1] & devACKI[1]) & !(devREQO[2] & devACKI[2]) &
-              !(devREQO[3] & devACKI[3]) & !(devREQO[4] & devACKI[4]) &
-              !(devREQO[5] & devACKI[5]) & (cntNXD == 0))
+          if (!(devREQO[1] & devACKI[1]) &
+              !(devREQO[2] & devACKI[2]) &
+              !(devREQO[3] & devACKI[3]) &
+              !(devREQO[4] & devACKI[4]) &
+              !(devREQO[5] & devACKI[5]) &
+              !(devREQO[6] & devACKI[6]) &
+              (cntNXD == 0))
             $display("[%11.3f] VECMON: UBA%0d vector cycle timed out, no device. devREQO=%b%b%b%b%b",
                      $time/1.0e3, ubaNUM, devREQO[1], devREQO[2], devREQO[3], devREQO[4], devREQO[5]);
        end

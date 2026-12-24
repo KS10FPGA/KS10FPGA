@@ -85,10 +85,8 @@ module LP20 (
    // Bus Interface
    //
 
-   logic  clk;                                          // Clock
-   logic  rst;                                          // Reset
-   assign clk = unibus.clk;                             // Clock
-   assign rst = unibus.rst;                             // Reset
+   wire clk = unibus.clk;                               // Clock
+   wire rst = unibus.rst;                               // Reset
 
    //
    // LP Parameters

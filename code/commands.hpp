@@ -70,6 +70,7 @@ class command_t {
         bool cmdSH(int argc, char *argv[]);
         bool cmdSI(int argc, char *argv[]);
         bool cmdST(int argc, char *argv[]);
+        bool cmdTC(int argc, char *argv[]);
         bool cmdTE(int argc, char *argv[]);
         bool cmdTP(int argc, char *argv[]);
         bool cmdTR(int argc, char *argv[]);

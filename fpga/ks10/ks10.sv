@@ -50,6 +50,7 @@
 `include "kmc11/kmc11.vh"
 `include "rh11/rh11.vh"
 `include "lp20/lp20.vh"
+`include "tcu/tcu.vh"
 
 module KS10 (
       // Clock/Reset
@@ -149,7 +150,7 @@ module KS10 (
    // Clock
    //
 
-   logic [1:4] clkT;
+   wire [1:4] clkT;
 
 `ifdef SYNTHESIS
 
@@ -357,7 +358,6 @@ module KS10 (
 
    mtcslbus     mtCSLDATA();            // MT/CSL interface
    rpcslbus     rpCSLDATA();            // RP/CSL interface
-   wire [ 7: 0] rpLEDS;                 // RP drive activity
    brcslbus     brCSLDATA();            // BR/CSL interface
    trcslbus     trCSLDATA();            // TR/CSL interface
 
@@ -376,7 +376,7 @@ module KS10 (
    //   UBA2 is not implementable and is tied off.
    //
 
-   unibus       unibus[1:4][1:5]();     // Unibus array
+   unibus       unibus[1:4][1:6]();     // Unibus array
 
    //
    // Massbus interfaces
@@ -394,6 +394,7 @@ module KS10 (
    wire         regsLOAD;               // Update registers
    wire         vmaLOAD;                // Update VMA
    wire         brHALT;                 // Breakpoint the CPU
+   wire [ 7: 0] rpLEDS;                 // RP drive activity
 
    //
    // This simulates the H325 Loopback Connector which is required for the
@@ -634,6 +635,7 @@ module KS10 (
    //
 
 `ifndef SYNTHESIS
+
    DEBUG uDEBUG (
       .rst              (cpuRST),
       .clk              (cpuCLK),
@@ -642,6 +644,7 @@ module KS10 (
       .regsLOAD         (regsLOAD),
       .vmaLOAD          (vmaLOAD)
    );
+
 `endif
 
 `ifdef UBA1
@@ -753,6 +756,17 @@ module KS10 (
    assign unibus[1][5].devADDRO = 0;
    assign unibus[1][5].devDATAO = 0;
 
+   //
+   // IO Bridge #1, Device 6 is not implemented. Tie inputs
+   //
+
+   assign unibus[1][6].devINTRO = 0;
+   assign unibus[1][6].devACLO  = 0;
+   assign unibus[1][6].devREQO  = 0;
+   assign unibus[1][6].devACKO  = 0;
+   assign unibus[1][6].devADDRO = 0;
+   assign unibus[1][6].devDATAO = 0;
+
 `else
 
    //
@@ -766,7 +780,7 @@ module KS10 (
    assign ubaBUS[1].busINTRO = 0;
 
    generate
-      for (i = 1; i <= 5; i++)
+      for (i = 1; i <= 6; i++)
         begin : loop1
            assign unibus[1][i].clk      = 0;
            assign unibus[1][i].rst      = 0;
@@ -803,7 +817,7 @@ module KS10 (
    assign ubaBUS[2].busINTRO = 0;
 
    generate
-      for (i = 1; i <= 5; i++)
+      for (i = 1; i <= 6; i++)
         begin : loop2
            assign unibus[2][i].clk      = 0;
            assign unibus[2][i].rst      = 0;
@@ -834,7 +848,7 @@ module KS10 (
    assign ubaBUS[2].busINTRO = 0;
 
    generate
-      for (i = 1; i <= 5; i++)
+      for (i = 1; i <= 6; i++)
         begin : loop2
            assign unibus[2][i].clk      = 0;
            assign unibus[2][i].rst      = 0;
@@ -1061,9 +1075,7 @@ module KS10 (
    assign dupLINECLK = 0;
    assign dupLINERXD = 1;
 
-
 `endif
-
 
    //
    // KMC11 #1 is connected to IO Bridge 3 Device 4
@@ -1139,6 +1151,35 @@ module KS10 (
 
 `endif
 
+`ifdef TCU
+
+   //
+   // TCU is connected to IO Bridge 3 Device 6
+   //
+
+   TCU #(
+      .tcuDEV           (`tcuDEV),
+      .tcuADDR          (`tcuADDR)
+   )
+   uTCU (
+      .unibus           (unibus[3][6])
+   );
+
+`else
+
+   //
+   // IO Bridge #3, Device 6 is not connected. Tie inputs
+   //
+
+   assign unibus[3][6].devINTRO = 0;
+   assign unibus[3][6].devACLO  = 0;
+   assign unibus[3][6].devREQO  = 0;
+   assign unibus[3][6].devACKO  = 0;
+   assign unibus[3][6].devADDRO = 0;
+   assign unibus[3][6].devDATAO = 0;
+
+`endif
+
 `else
 
    //
@@ -1152,7 +1193,7 @@ module KS10 (
    assign ubaBUS[3].busINTRO = 0;
 
    generate
-      for (i = 1; i <= 5; i++)
+      for (i = 1; i <= 6; i++)
         begin : loop3
            assign unibus[3][i].clk      = 0;
            assign unibus[3][i].rst      = 0;
@@ -1334,6 +1375,13 @@ module KS10 (
    assign unibus[4][5].devDATAO = 0;
 
 `endif
+
+   assign unibus[4][6].devINTRO = 0;
+   assign unibus[4][6].devACLO  = 0;
+   assign unibus[4][6].devREQO  = 0;
+   assign unibus[4][6].devACKO  = 0;
+   assign unibus[4][6].devADDRO = 0;
+   assign unibus[4][6].devDATAO = 0;
 
 `else
 
