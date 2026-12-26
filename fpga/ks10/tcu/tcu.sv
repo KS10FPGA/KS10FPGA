@@ -107,6 +107,7 @@ module TCU (
    wire         ssWRITE     = tcuWRITE & (devADDR == ssADDR);
 
    wire         statREAD    = tcuREAD  & (devADDR == statADDR);
+   wire         statWRITE   = tcuWRITE & (devADDR == statADDR);
 
    //
    // Unibus Interface
@@ -165,7 +166,7 @@ module TCU (
    // The counter counts CLKFRQ clocks: CLKFRQ-1 down to 0.
    //
 
-   localparam [23:0] countdiv = (`CLKFRQ - 1);
+   localparam [23:0] countdiv = 24'(`CLKFRQ - 1);
    logic      [23:0] count;
    wire              tick = (count == 24'd0);
 
@@ -259,7 +260,7 @@ module TCU (
    always_comb
      begin
         unibus.devDATAO = 0;
-        unibus.devACKO  = yymmddWRITE | hhmmWRITE | ssWRITE;
+        unibus.devACKO  = yymmddWRITE | hhmmWRITE | ssWRITE | statWRITE;
         if (yymmddREAD)
           begin
              unibus.devDATAO = {20'b0, year, month, day};

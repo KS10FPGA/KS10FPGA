@@ -1025,7 +1025,7 @@ module UBA (
 
              if (`busIO(devADDRI[6]))
                begin
-                  devSEL      <= 3'd5;
+                  devSEL      <= 3'd6;
                   devREQO[1]  <= 1;
                   devREQO[2]  <= 1;
                   devREQO[3]  <= 1;
@@ -1055,7 +1055,7 @@ module UBA (
              else
                begin
                   ks10bus.busDATAO <= devDATAI[6];
-                  devSEL    <= 3'd5;
+                  devSEL    <= 3'd6;
                   pageADDRI <= devADDRI[6];
                   cntTMO    <= timeout;
                   state     <= stateDEVtoMEM0;
@@ -1191,7 +1191,7 @@ module UBA (
              begin
                 ks10bus.busACKO  <= 1;
                 ks10bus.busDATAO <= devDATAI[6];
-                devREQO[5]       <= 0;
+                devREQO[6]       <= 0;
                 state            <= stateWAITVECREQ;
              end
            else if (cntNXD != 0)                // Was cntTMO, which the entry
@@ -1920,8 +1920,8 @@ module UBA (
               !(devREQO[5] & devACKI[5]) &
               !(devREQO[6] & devACKI[6]) &
               (cntNXD == 0))
-            $display("[%11.3f] VECMON: UBA%0d vector cycle timed out, no device. devREQO=%b%b%b%b%b",
-                     $time/1.0e3, ubaNUM, devREQO[1], devREQO[2], devREQO[3], devREQO[4], devREQO[5]);
+            $display("[%11.3f] VECMON: UBA%0d vector cycle timed out, no device. devREQO=%b%b%b%b%b%d",
+                     $time/1.0e3, ubaNUM, devREQO[1], devREQO[2], devREQO[3], devREQO[4], devREQO[5], devREQO[6]);
        end
 
 `endif

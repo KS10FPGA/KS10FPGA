@@ -140,7 +140,7 @@ DIAG_TAPE       := $(DIAG_DIR)/ks_diag_gs.tap
 REDPACK_TAPE    := $(REDPACK_DIR)/red405a2.tap.bz2
 REDPACK_DISK    := $(REDPACK_DIR)/red405a2.rp06.gz
 TOPS10_TAPE     := $(TOPS10_DIR)/tops10-1.4.tar.bz2
-TOPS20_DIR      := $(TOPS20_DIR)/tops20-rob.rp06.gz
+TOPS20_TAPE     := $(TOPS20_DIR)/tops20-rob.rp06.gz
 MICROCODE_TAPE  := $(MICROCODE_DIR)/CRAM4K_Microcode.tap.gz
 
 #
@@ -782,7 +782,7 @@ $(TESTBENCH)/dskc.rp06 : $(TOPS10_TAPE)
 #
 
 $(TESTBENCH)/tops20-rob.rp06 : $(TOPS20_TAPE)
-	cp $(TOPS20_TAPE) top20-rob.rp06.gz > $@
+	zcat $(TOPS20_TAPE) > $@
 
 
 #
