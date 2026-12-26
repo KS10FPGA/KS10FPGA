@@ -5934,7 +5934,7 @@ bool command_t::cmdTC(int argc, char *argv[]) {
         "Usage: tc {--pr | --print} {{--rd, --read} | {--wr, --write}}\n"
         "  --pr, --print : Print results\n"
         "  --rd, --read  : Read results from TCU chip\n"
-        "  ==wr, --write : Write results to TCU chip\n"
+        "  --wr, --write : Write results to TCU chip\n"
         "\n";
 
     static const struct option options[] = {
@@ -5954,6 +5954,8 @@ bool command_t::cmdTC(int argc, char *argv[]) {
 
     opterr = 0;
     int print = 0;
+    int printRead = 0;
+    int printWrite = 0;
 
     for (;;) {
         int index = 0;
@@ -5964,53 +5966,67 @@ bool command_t::cmdTC(int argc, char *argv[]) {
             printf("tc: unrecognized option: %s\n", argv[optind-1]);
             return true;
         } else {
-            unsigned int data1;
-            unsigned int data2;
-            unsigned int data3;
-            time_t ct = time(NULL);
-            struct tm *tptr = localtime(&ct);
-
             switch(index) {
                 case 0:
                     printf(usage);
                     return true;
                 case 1:
                 case 2:
-                    data1 = ks10_t::readIO16(addr + 0);
-                    data2 = ks10_t::readIO16(addr + 2);
-                    data3 = ks10_t::readIO16(addr + 4);
-                    if (print)
-                        printf("TCU = YYYY=%04d, MM=%02d, DD=%02d, HH=%02d, MM=%02d, SS=%02d\n",
-                               ((data1 & 0177000) >> 9),        // Year
-                               ((data1 &    0740) >> 5),        // Month
-                               ((data1 &     037) >> 0),        // Day
-                               ((data2 &  017400) >> 8),        // Hours
-                               ((data2 &     077) >> 0),        // Min
-                               ((data3 &     077) >> 0));       // Sec
-                    return true;
+                    printRead = 1;
+                    break;
                 case 3:
                 case 4:
-                    if (print)
-                        printf("TCU = YYYY=%04d, MM=%02d, DD=%02d, HH=%02d, MM=%02d, SS=%02d\n",
-                               tptr->tm_year,                   // Year
-                               tptr->tm_mon + 1,                // Month
-                               tptr->tm_mday,                   // Day
-                               tptr->tm_hour,                   // Hours
-                               tptr->tm_min,                    // Min
-                               tptr->tm_sec);                   // Sec
-                    ks10_t::writeIO16(addr + 0, (((tptr->tm_year)    & 0177) << 9) |
-                                                (((tptr->tm_mon + 1) &  017) << 5) |
-                                                (((tptr->tm_mday)    &  037)));
-                    ks10_t::writeIO16(addr + 2, (((tptr->tm_hour)    &  037) << 8) |
-                                                (((tptr->tm_min)     &  077)));
-                    ks10_t::writeIO16(addr + 4, (tptr->tm_sec) & 077);
-                    return true;
+                    printWrite = 1;
+                    break;
                 case 5:
                 case 6:
                     print = 1;
             }
         }
     }
+
+
+    if (printRead) {
+
+        unsigned int data1 = ks10_t::readIO16(addr + 0);
+        unsigned int data2 = ks10_t::readIO16(addr + 2);
+        unsigned int data3 = ks10_t::readIO16(addr + 4);
+
+        if (print) {
+
+            printf("TCU = YYYY=%04d, MM=%02d, DD=%02d, HH=%02d, MM=%02d, SS=%02d\n",
+                   ((data1 & 0177000) >> 9) + 1900, // Year
+                   ((data1 &    0740) >> 5),        // Month
+                   ((data1 &     037) >> 0),        // Day
+                   ((data2 &  017400) >> 8),        // Hours
+                   ((data2 &     077) >> 0),        // Min
+                   ((data3 &     077) >> 0));       // Sec
+        }
+
+    } else if (printWrite) {
+
+        time_t ct = time(NULL);
+        struct tm *tptr = localtime(&ct);
+
+        ks10_t::writeIO16(addr + 0, (((tptr->tm_year)    & 0177) << 9) |
+                                    (((tptr->tm_mon + 1) &  017) << 5) |
+                                    (((tptr->tm_mday)    &  037)));
+        ks10_t::writeIO16(addr + 2, (((tptr->tm_hour)    &  037) << 8) |
+                                    (((tptr->tm_min)     &  077)));
+        ks10_t::writeIO16(addr + 4, (tptr->tm_sec)       &  077);
+
+        if (print) {
+            printf("TCU = YYYY=%04d, MM=%02d, DD=%02d, HH=%02d, MM=%02d, SS=%02d\n",
+                   tptr->tm_year + 1900,            // Year
+                   tptr->tm_mon + 1,                // Month
+                   tptr->tm_mday,                   // Day
+                   tptr->tm_hour,                   // Hours
+                   tptr->tm_min,                    // Min
+                   tptr->tm_sec);                   // Sec
+        }
+
+    }
+
     return true;
 }
 
