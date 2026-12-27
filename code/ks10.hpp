@@ -427,6 +427,7 @@ class ks10_t {
         static void run(bool);
         static bool halt(void);
         static void boot(void);
+        static bool setTCU(bool verbose = false);
         static bool timerEnable(void);
         static void timerEnable(bool enable);
         static bool trapEnable(void);
