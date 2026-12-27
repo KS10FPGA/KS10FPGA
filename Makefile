@@ -32,6 +32,8 @@
 #
 #******************************************************************************
 
+CLOC := /cygdrive/c/users/Rob/Desktop/cloc-2.12
+
 ARGS :=\
 	--exclude=*.img \
 	--exclude=*.tgz \
@@ -62,5 +64,23 @@ clean:
 	$(MAKE) -C tools clean
 	$(MAKE) -C Tape\ and\ Disk\ Images clean
 
+#
+# Write archive
+#
+
 archive_all:
 	tar $(ARGS) --exclude-vcs -czvf ks10_all_`date '+%y%m%d'`.tgz *
+
+#
+# Count Lines of Code
+#
+
+cloc :
+	$(CLOC) --by-file --total --force-lang=Verilog-SystemVerilog,vh,sv,svh \
+                --exclude-ext=html,xml,json,c,tcl,pad \
+                --exclude-dir=quartus \
+                code
+	$(CLOC) --by-file --total --force-lang=Verilog-SystemVerilog,vh,sv,svh \
+                --exclude-ext=html,xml,json,c,tcl,pad \
+                --exclude-dir=quartus \
+                fpga

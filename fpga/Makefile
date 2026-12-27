@@ -149,7 +149,6 @@ MICROCODE_TAPE  := $(MICROCODE_DIR)/CRAM4K_Microcode.tap.gz
 
 IVERILOG        := iverilog
 VVP             := vvp
-CLOC            := /cygdrive/c/users/Rob/Desktop/cloc-2.12
 OPENOCD         := /usr/local/openocd/bin/openocd
 
 #
@@ -1325,16 +1324,6 @@ archive_all :
 archive_dist : $(SRC)
 	make rcsfetch
 	tar  --exclude-vcs -czvf ks10_fpga_dist_`date '+%y%m%d'`.tgz *
-
-#
-# Count Lines of Code
-#
-
-cloc :
-	$(CLOC) --by-file --force-lang=Verilog-SystemVerilog,vh,sv,svh \
-                --exclude-ext=html,xml,json,c,tcl,pad \
-                --exclude-dir=soc_system,hps_isw_handoff \
-                ks10 de10_top
 
 #
 # Check files for tabs, whitespace, and FIXMEs.
