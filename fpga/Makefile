@@ -149,7 +149,7 @@ MICROCODE_TAPE  := $(MICROCODE_DIR)/CRAM4K_Microcode.tap.gz
 
 IVERILOG        := iverilog
 VVP             := vvp
-CLOC            := /cygdrive/c/users/Rob/Desktop/cloc-2.12.exe
+CLOC            := /cygdrive/c/users/Rob/Desktop/cloc-2.12
 OPENOCD         := /usr/local/openocd/bin/openocd
 
 #
