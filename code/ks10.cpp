@@ -43,6 +43,7 @@
 #include <mutex>
 
 #include <stdio.h>
+#include <time.h>
 #include <fcntl.h>
 #include <sys/mman.h>
 
@@ -344,6 +345,7 @@ void ks10_t::boot(void) {
 
     for (int i = 0; i < 100; i++) {
         if (__halt()) {
+            setTCU();
             return;
         }
         usleep(1000);
@@ -354,6 +356,101 @@ void ks10_t::boot(void) {
         exit(EXIT_FAILURE);
     }
 
+}
+
+//!
+//! \brief
+//!    Set the TCU (TCU-150 time-of-year clock) from the Linux clock
+//!
+//! \details
+//!    The TCU counts in the FPGA, but a KS10 reset (cpuRST) sets it back to
+//!    1-Jan-1900.  The console calls this function after every reset of the
+//!    KS10 so that the operating system finds the correct date and time.
+//!    TOPS-10 reads the TCU at startup (SPCGDT in KSSER) and asks the operator
+//!    for the date if the TCU is wrong.
+//!
+//!    The DE10 has no battery-backed clock: Linux only knows the time if it has
+//!    set it from the network (NTP).  If the Linux clock is obviously wrong the
+//!    TCU is left alone.  The reset value (1900) is earlier than 1964, so
+//!    TOPS-10 rejects it and asks the operator instead of using a wrong date.
+//!
+//!    The year field is 7 bits, counting from 1900, so it can only hold 1900
+//!    to 2027.  TOPS-10 adds 1900 to the field and rejects years before 1964.
+//!    After 2027 the year is written modulo 128 (2028 is written as 0), which
+//!    an unmodified TOPS-10 rejects as 1900.  An operating system that wants to
+//!    use the TCU after 2027 has to read field values 0 to 63 as 2028 to 2091.
+//!
+//!    The clock can tick between the writes of the three registers, so the
+//!    registers are read back and the write is retried if they changed.
+//!
+//! \param verbose -
+//!    Print a message on every failure.  Otherwise a message about the Linux
+//!    clock is printed only once.
+//!
+//! \returns
+//!    Returns <b>true</b> if the TCU was set and <b>false</b> otherwise.
+//!
+//! \note
+//!    This function is thread safe.
+//!
+
+bool ks10_t::setTCU(bool verbose) {
+
+    const addr_t addrTCU = 03760770;    // TCU base address (UBA3)
+    const int    minYear = 2026;        // Earlier means Linux has no time yet
+    const int    maxYear = 2091;        // Last year a windowed OS can decode
+    static bool  warned  = false;       // Linux clock message printed
+
+    for (int retry = 0; retry < 3; retry++) {
+
+        time_t now = time(NULL);
+        struct tm tm;
+        localtime_r(&now, &tm);
+        const int year = tm.tm_year + 1900;
+
+        if ((year < minYear) || (year > maxYear)) {
+            if (verbose || !warned) {
+                printf("KS10: The TCU was not set because the Linux clock says the year is %d.\n"
+                       "KS10: Set the Linux time (for example with NTP), then type \"tc --wr\".\n",
+                       year);
+                warned = true;
+            }
+            return false;
+        }
+
+        const uint16_t yymmdd = (((tm.tm_year)    & 0177) << 9) |
+                                (((tm.tm_mon + 1) &  017) << 5) |
+                                (((tm.tm_mday)    &  037) << 0);
+        const uint16_t hhmm   = (((tm.tm_hour)    &  037) << 8) |
+                                (((tm.tm_min)     &  077) << 0);
+        const uint16_t ss     = (((tm.tm_sec)     &  077) << 0);
+
+        nxmnxd();                       // Clear any old NXM/NXD
+        writeIO16(addrTCU + 0, yymmdd);
+        writeIO16(addrTCU + 2, hhmm);
+        writeIO16(addrTCU + 4, ss);
+        if (nxmnxd()) {
+            if (verbose) {
+                printf("KS10: The TCU did not respond.  This FPGA image has no TCU.\n");
+            }
+            return false;
+        }
+
+        if ((readIO16(addrTCU + 0) == yymmdd) && (readIO16(addrTCU + 2) == hhmm)) {
+            if (year > 2027) {
+                if (verbose) {
+                    printf("KS10: The TCU year field ends at 2027.  An unmodified TOPS-10 will\n"
+                           "KS10: reject the date and ask for it.\n");
+                }
+            }
+            return true;
+        }
+    }
+
+    if (verbose) {
+        printf("KS10: The TCU did not keep the time that was written.\n");
+    }
+    return false;
 }
 
 //!

@@ -1158,6 +1158,7 @@ bool command_t::cmdCPU(int argc, char *argv[]) {
                     while (!ks10_t::halt()) {
                         ;
                     }
+                    ks10_t::setTCU();
                     printf("cp reset: CPU was reset.\n");
                     return false;
                 case 2:
@@ -3087,6 +3088,7 @@ bool command_t::cmdMR(int argc, char *argv[]) {
         while (!ks10_t::halt()) {
             ;
         }
+        ks10_t::setTCU();
         return false;
     }
 
@@ -3116,6 +3118,13 @@ bool command_t::cmdMR(int argc, char *argv[]) {
                 case 3:
                     ks10_t::cpuReset(false);
                     printf("mr: The KS10 is unreset.\n");
+                    for (int i = 0; i < 100; i++) {
+                        if (ks10_t::halt()) {
+                            ks10_t::setTCU();
+                            break;
+                        }
+                        usleep(1000);
+                    }
                     return false;
                 case 4:
                 case 5:
@@ -5935,6 +5944,14 @@ bool command_t::cmdTC(int argc, char *argv[]) {
         "  --pr, --print : Print results\n"
         "  --rd, --read  : Read results from TCU chip\n"
         "  --wr, --write : Write results to TCU chip\n"
+        "\"tc\" with no options prints the TCU.\n"
+        "\n"
+        "The console sets the TCU from the Linux clock after every reset of the\n"
+        "KS10 (console startup, \"cp --reset\", \"mr\" and \"uc --load\").  Linux\n"
+        "must have the correct time (NTP); the DE10 has no battery clock.\n"
+        "\n"
+        "The TCU year field holds the years since 1900 in 7 bits, so it ends at\n"
+        "2027.  Later years are written modulo 128.\n"
         "\n";
 
     static const struct option options[] = {
@@ -5956,6 +5973,11 @@ bool command_t::cmdTC(int argc, char *argv[]) {
     int print = 0;
     int printRead = 0;
     int printWrite = 0;
+
+    if (argc == 1) {
+        printRead = 1;
+        print = 1;
+    }
 
     for (;;) {
         int index = 0;
@@ -5986,45 +6008,49 @@ bool command_t::cmdTC(int argc, char *argv[]) {
     }
 
 
-    if (printRead) {
+    //
+    // Write the TCU from the Linux clock.  setTCU() checks the Linux clock,
+    // retries if the TCU ticks during the write, and reports problems.
+    //
 
+    if (printWrite) {
+        if (!ks10_t::setTCU(true)) {
+            return true;
+        }
+    }
+
+    //
+    // Print what the TCU holds.  After a write this shows what was written.
+    //
+
+    if ((printRead || printWrite) && print) {
+
+        ks10_t::nxmnxd();                       // Clear any old NXM/NXD
         unsigned int data1 = ks10_t::readIO16(addr + 0);
         unsigned int data2 = ks10_t::readIO16(addr + 2);
         unsigned int data3 = ks10_t::readIO16(addr + 4);
-
-        if (print) {
-
-            printf("TCU = YYYY=%04d, MM=%02d, DD=%02d, HH=%02d, MM=%02d, SS=%02d\n",
-                   ((data1 & 0177000) >> 9) + 1900, // Year
-                   ((data1 &    0740) >> 5),        // Month
-                   ((data1 &     037) >> 0),        // Day
-                   ((data2 &  017400) >> 8),        // Hours
-                   ((data2 &     077) >> 0),        // Min
-                   ((data3 &     077) >> 0));       // Sec
+        if (ks10_t::nxmnxd()) {
+            printf("tc: The TCU did not respond.  This FPGA image has no TCU.\n");
+            return true;
         }
 
-    } else if (printWrite) {
+        //
+        // The year field is 7 bits from 1900.  Field values below 64 (years
+        // before 1964, which TOPS-10 rejects) are shown as 2028 to 2091.
+        //
 
-        time_t ct = time(NULL);
-        struct tm *tptr = localtime(&ct);
-
-        ks10_t::writeIO16(addr + 0, (((tptr->tm_year)    & 0177) << 9) |
-                                    (((tptr->tm_mon + 1) &  017) << 5) |
-                                    (((tptr->tm_mday)    &  037)));
-        ks10_t::writeIO16(addr + 2, (((tptr->tm_hour)    &  037) << 8) |
-                                    (((tptr->tm_min)     &  077)));
-        ks10_t::writeIO16(addr + 4, (tptr->tm_sec)       &  077);
-
-        if (print) {
-            printf("TCU = YYYY=%04d, MM=%02d, DD=%02d, HH=%02d, MM=%02d, SS=%02d\n",
-                   tptr->tm_year + 1900,            // Year
-                   tptr->tm_mon + 1,                // Month
-                   tptr->tm_mday,                   // Day
-                   tptr->tm_hour,                   // Hours
-                   tptr->tm_min,                    // Min
-                   tptr->tm_sec);                   // Sec
+        unsigned int year = ((data1 & 0177000) >> 9) + 1900;
+        if (year < 1964) {
+            year += 128;
         }
 
+        printf("TCU = YYYY=%04d, MM=%02d, DD=%02d, HH=%02d, MM=%02d, SS=%02d\n",
+               year,                            // Year
+               ((data1 &    0740) >> 5),        // Month
+               ((data1 &     037) >> 0),        // Day
+               ((data2 &  017400) >> 8),        // Hours
+               ((data2 &     077) >> 0),        // Min
+               ((data3 &     077) >> 0));       // Sec
     }
 
     return true;
@@ -6627,6 +6653,7 @@ bool command_t::cmdUC(int argc, char *argv[]) {
     ks10_t::cpuReset(false);
     for (int i = 0; i < 1000; i++) {
         if (ks10_t::halt()) {
+            ks10_t::setTCU();
             printf("uc: the KS10 is halted\n");
             return true;
         }
