@@ -54,6 +54,7 @@ class command_t {
         bool cmdCL(int argc, char *argv[]);
         bool cmdCPU(int argc, char *argv[]);
         bool cmdDA(int argc, char *argv[]);
+        bool cmdCH(int argc, char *argv[]);
         bool cmdDUP(int argc, char *argv[]);
         bool cmdDZ(int argc, char *argv[]);
         bool cmdEX(int argc, char *argv[]);

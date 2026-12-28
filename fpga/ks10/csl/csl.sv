@@ -255,6 +255,23 @@ module CSL (
       output logic         dupCLROVF,   // DUP11 Clear TX FIFO overflow
       output logic         dupLINE,     // DUP11 Line bridge enable
       output logic [ 3: 0] dupSPEED,    // DUP11 Line speed select
+      // CH11 Interfaces
+      output logic [15: 0] chNODE,      // CH11 My node address
+      input  wire          chTXRDY,     // CH11 A packet is waiting to be sent
+      input  wire  [ 8: 0] chTXLEN,     // CH11 Words in that packet
+      input  wire  [15: 0] chTXDATA,    // CH11 Next word of that packet
+      input  wire          chTXHVLD,    // CH11 chTXDATA is up to date
+      output logic         chTXPOP,     // CH11 Console has read chTXDATA
+      output logic         chTXDONE,    // CH11 Console has sent the packet
+      input  wire          chRXFREE,    // CH11 The receive buffer is free
+      output logic [15: 0] chRXDATA,    // CH11 Received word
+      output logic         chRXPUSH,    // CH11 Store chRXDATA
+      output logic         chRXCOMMIT,  // CH11 The received packet is complete
+      output logic         chRXERR,     // CH11 ... and its check word was bad
+      output logic         chRXRESET,   // CH11 Restart the receive buffer
+      output logic         chLOSTINC,   // CH11 A packet was lost
+      input  wire          chLUP,       // CH11 Loopback
+      input  wire          chSPY,       // CH11 Receive packets for any destination
       // DZ11 Interfaces
       output logic [ 7: 0] dzCO,        // DZ11 Carrier Sense
       output logic [ 7: 0] dzRI,        // DZ11 Ring Indication
@@ -411,11 +428,11 @@ module CSL (
    logic [0:31] regKMCCCR;      // 0x30: KMC11 Console Control Register
                                 // 0x34: DUP11 Line Bridge Register (see below)
                                 // 0x38: DUP11 Line Bridge TX Data (see below)
-                                // 0x3c: Spare
-                                // 0x40: Spare
-                                // 0x44: Spare
-                                // 0x48: Space
-                                // 0x48: Spare
+                                // 0x3c: CH11 Console Control Register (see below)
+                                // 0x40: CH11 TX Data (see below)
+                                // 0x44: CH11 RX Data (see below)
+                                // 0x48: CH11 Command Register (see below)
+                                // 0x4c: Spare
                                 // 0x50: Debug Instruction Trace Register (read-only)
                                 // 0x58: Debug Program Counter and Instruction Register (read-only)
                                 // 0x60: Magtape data interface register out
@@ -629,6 +646,38 @@ module CSL (
    wire [31:0] regDUPLRD  = {8'b0, dupSPEED, 3'b0, dupLINE, 2'b0, dupRXE, dupRXF, dupTXE, dupTXOVF, 1'b0, dupTXFABRT, dupTXFIFO};
    wire [31:0] regDUPLTX  = {22'b0, dupTXVALID, dupTXFABRT, dupTXFIFO};
 
+   //
+   // CH11 Console Control Register (0x3c)
+   //
+   // Bit numbers are the console's (bit 0 is the LSB).
+   //
+   //  Read:  [15:0] node address, [16] bridge enable, [17] TX packet ready,
+   //         [18] RX buffer free, [19] loopback, [20] spy,
+   //         [31:23] TX packet length (words).
+   //  Write: [15:0] node address, [16] bridge enable.
+   //
+   // CH11 TX Data (0x40)
+   //
+   //  Read:  [15:0] next word of the TX packet, [16] valid.
+   //
+   //  Reading this register moves on to the next word when the word is
+   //  valid.  The register reads as not valid until the next word is ready.
+   //
+   // CH11 RX Data (0x44)
+   //
+   //  Write: [15:0] next word of the RX packet.
+   //
+   // CH11 Command Register (0x48)
+   //
+   //  Write: [31] TX done, [30] RX commit, [29] RX check word error (with
+   //         RX commit), [28] lost a packet, [27] restart the RX buffer.
+   //
+
+   logic       chENABLE;
+   wire        chTXVALID = chTXRDY & chTXHVLD & !chTXPOP;
+   wire [31:0] regCHCCR  = {chTXLEN, 2'b0, chSPY, chLUP, chRXFREE, chTXRDY, chENABLE, chNODE};
+   wire [31:0] regCHTXD  = {15'b0, chTXVALID, chTXDATA};
+
    always_ff @(posedge clk)
      begin
         if (rst)
@@ -656,8 +705,8 @@ module CSL (
                     8'h30   : axiRDATA <= regKMCCCR;                 // KMC11 Console Control Register
                     8'h34   : axiRDATA <= regDUPLRD;                 // DUP11 Line Bridge Register
                     8'h38   : axiRDATA <= regDUPLTX;                 // DUP11 Line Bridge TX Data
-                    8'h3c   : axiRDATA <= 0;                         // Spare
-                    8'h40   : axiRDATA <= 0;                         // Spare
+                    8'h3c   : axiRDATA <= regCHCCR;                  // CH11 Console Control Register
+                    8'h40   : axiRDATA <= regCHTXD;                  // CH11 TX Data
                     8'h44   : axiRDATA <= 0;                         // Spare
                     8'h48   : axiRDATA <= 0;                         // Spare
                     8'h4c   : axiRDATA <= 0;                         // Spare
@@ -898,6 +947,51 @@ module CSL (
                begin
                   dupLINE  <= axiWDATA[16];
                   dupSPEED <= axiWDATA[23:20];
+               end
+          end
+     end
+
+   //
+   // CH11 register writes and TX data reads
+   //
+   //  The strobes are registered, like the DUP11 line bridge strobes, so
+   //  the CH11 sees the data and the strobe on the same clock.
+   //
+
+   wire chCCRWR = wrPULSE & ({axiAWADDR[7:2], 2'b00} == 8'h3c);
+   wire chRXDWR = wrPULSE & ({axiAWADDR[7:2], 2'b00} == 8'h44);
+   wire chCMDWR = wrPULSE & ({axiAWADDR[7:2], 2'b00} == 8'h48);
+
+   always_ff @(posedge clk)
+     begin
+        if (rst)
+          begin
+             chNODE     <= 0;
+             chENABLE   <= 0;
+             chTXPOP    <= 0;
+             chTXDONE   <= 0;
+             chRXDATA   <= 0;
+             chRXPUSH   <= 0;
+             chRXCOMMIT <= 0;
+             chRXERR    <= 0;
+             chRXRESET  <= 0;
+             chLOSTINC  <= 0;
+          end
+        else
+          begin
+             chTXPOP    <= rdPULSE & ({axiARADDR[7:2], 2'b00} == 8'h40) & chTXVALID;
+             chRXPUSH   <= chRXDWR;
+             chTXDONE   <= chCMDWR & axiWDATA[31];
+             chRXCOMMIT <= chCMDWR & axiWDATA[30];
+             chRXERR    <= chCMDWR & axiWDATA[29];
+             chLOSTINC  <= chCMDWR & axiWDATA[28];
+             chRXRESET  <= chCMDWR & axiWDATA[27];
+             if (chRXDWR)
+               chRXDATA <= axiWDATA[15:0];
+             if (chCCRWR)
+               begin
+                  chNODE   <= axiWDATA[15:0];
+                  chENABLE <= axiWDATA[16];
                end
           end
      end

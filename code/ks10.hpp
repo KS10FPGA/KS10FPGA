@@ -149,6 +149,10 @@ class ks10_t {
             regKMCCCROffset  = 0x30,                    //!< KMC  Console Control Register
             regDUPLCROffset  = 0x34,                    //!< DUP  Line Bridge Register
             regDUPLTXOffset  = 0x38,                    //!< DUP  Line Bridge TX Data
+            regCHCCROffset   = 0x3c,                    //!< CH11 Console Control Register
+            regCHTXDOffset   = 0x40,                    //!< CH11 TX Data
+            regCHRXDOffset   = 0x44,                    //!< CH11 RX Data
+            regCHCMDOffset   = 0x48,                    //!< CH11 Command Register
             regITROffset     = 0x50,                    //!< Instruction Trace Register
             regPCIROffset    = 0x58,                    //!< Program Counter and Instruction Register
             regMTDIROffset   = 0x60,                    //!< MT Data Interface Register
@@ -331,6 +335,32 @@ class ks10_t {
 
         //!
         //! \brief
+        //!    CHCCR (CH11 Console Control Register), CHTXD (CH11 TX Data) and
+        //!    CHCMD (CH11 Command Register) Bits
+        //!
+
+        enum chccr_bits_t : uint32_t {
+            chccrNODE    = 0x0000ffff,                  //!< Node address
+            chccrENABLE  = 0x00010000,                  //!< Bridge enable
+            chccrTXRDY   = 0x00020000,                  //!< A TX packet is ready (read)
+            chccrRXFREE  = 0x00040000,                  //!< The RX buffer is free (read)
+            chccrLUP     = 0x00080000,                  //!< Loopback (read)
+            chccrSPY     = 0x00100000,                  //!< Spy (read)
+            chtxdDATA    = 0x0000ffff,                  //!< CHTXD: TX word
+            chtxdVALID   = 0x00010000,                  //!< CHTXD: the word is valid
+            chcmdTXDONE  = 0x80000000,                  //!< CHCMD: TX packet sent
+            chcmdRXCMT   = 0x40000000,                  //!< CHCMD: RX packet complete
+            chcmdRXERR   = 0x20000000,                  //!< CHCMD: RX packet check word error
+            chcmdLOST    = 0x10000000,                  //!< CHCMD: a packet was lost
+            chcmdRXRST   = 0x08000000,                  //!< CHCMD: restart the RX buffer
+        };
+
+        static unsigned int chccrTXLEN(uint32_t chccr) {
+            return (chccr >> 23) & 0x1ff;               //!< TX packet length (words)
+        }
+
+        //!
+        //! \brief
         //!    LPCCR Configuration Bits
         //!
 
@@ -403,6 +433,11 @@ class ks10_t {
         static uint32_t readDUPLCR(void);
         static void writeDUPLCR(uint32_t data);
         static uint32_t readDUPLTX(void);
+        static uint32_t readCHCCR(void);
+        static void writeCHCCR(uint32_t data);
+        static uint32_t readCHTXD(void);
+        static void writeCHRXD(uint32_t data);
+        static void writeCHCMD(uint32_t data);
         static uint32_t readDZCCR(void);
         static void writeDZCCR(uint32_t data);
         static uint32_t readLPCCR(void);
@@ -522,6 +557,10 @@ class ks10_t {
         static volatile       uint32_t *regKMCCCR;              //!< KMC11 Console Control Register
         static volatile       uint32_t *regDUPLCR;              //!< DUP11 Line Bridge Register
         static volatile       uint32_t *regDUPLTX;              //!< DUP11 Line Bridge TX Data
+        static volatile       uint32_t *regCHCCR;               //!< CH11 Console Control Register
+        static volatile       uint32_t *regCHTXD;               //!< CH11 TX Data
+        static volatile       uint32_t *regCHRXD;               //!< CH11 RX Data
+        static volatile       uint32_t *regCHCMD;               //!< CH11 Command Register
         static volatile       uint64_t *regITR;                 //!< Instruction Trace Register
         static volatile       uint64_t *regPCIR;                //!< Program Counter and Instruction Register
         static volatile       uint64_t *regMTDIR;               //!< MT Data Interface Register
@@ -1086,6 +1125,53 @@ inline void ks10_t::writeDUPLCR(uint32_t data) {
 
 inline uint32_t ks10_t::readDUPLTX(void) {
     return *regDUPLTX;
+}
+
+//!
+//! \brief
+//!    This function reads the CHCCR (CH11 Console Control Register)
+//!
+
+inline uint32_t ks10_t::readCHCCR(void) {
+    return *regCHCCR;
+}
+
+//!
+//! \brief
+//!    This function writes the CHCCR (CH11 Console Control Register)
+//!
+
+inline void ks10_t::writeCHCCR(uint32_t data) {
+    *regCHCCR = data;
+}
+
+//!
+//! \brief
+//!    This function reads the next word of the CH11 TX packet.  The word is
+//!    only used (and the FPGA only moves on to the next one) when chtxdVALID
+//!    is set.
+//!
+
+inline uint32_t ks10_t::readCHTXD(void) {
+    return *regCHTXD;
+}
+
+//!
+//! \brief
+//!    This function writes the next word of the CH11 RX packet
+//!
+
+inline void ks10_t::writeCHRXD(uint32_t data) {
+    *regCHRXD = data;
+}
+
+//!
+//! \brief
+//!    This function writes the CHCMD (CH11 Command Register)
+//!
+
+inline void ks10_t::writeCHCMD(uint32_t data) {
+    *regCHCMD = data;
 }
 
 //!

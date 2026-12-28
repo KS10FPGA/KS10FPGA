@@ -67,6 +67,10 @@ volatile uint32_t *ks10_t::regDUPCCR;                   //!< DUP11 Console Contr
 volatile uint32_t *ks10_t::regKMCCCR;                   //!< KMC11 Console Control Register
 volatile uint32_t *ks10_t::regDUPLCR;                   //!< DUP11 Line Bridge Register
 volatile uint32_t *ks10_t::regDUPLTX;                   //!< DUP11 Line Bridge TX Data
+volatile uint32_t *ks10_t::regCHCCR;                    //!< CH11 Console Control Register
+volatile uint32_t *ks10_t::regCHTXD;                    //!< CH11 TX Data
+volatile uint32_t *ks10_t::regCHRXD;                    //!< CH11 RX Data
+volatile uint32_t *ks10_t::regCHCMD;                    //!< CH11 Command Register
 volatile uint64_t *ks10_t::regITR;                      //!< Instruction Trace Register
 volatile uint64_t *ks10_t::regPCIR ;                    //!< Program Counter and Instruction Register
 volatile uint64_t *ks10_t::regMTDIR;                    //!< MT Data Interface Register
@@ -142,6 +146,10 @@ ks10_t::ks10_t(bool debug) {
     regKMCCCR  = reinterpret_cast<volatile       uint32_t *>(&fpgaAddrVirt[regKMCCCROffset]);   // KMC Console Control Register
     regDUPLCR  = reinterpret_cast<volatile       uint32_t *>(&fpgaAddrVirt[regDUPLCROffset]);   // DUP Line Bridge Register
     regDUPLTX  = reinterpret_cast<volatile       uint32_t *>(&fpgaAddrVirt[regDUPLTXOffset]);   // DUP Line Bridge TX Data
+    regCHCCR   = reinterpret_cast<volatile       uint32_t *>(&fpgaAddrVirt[regCHCCROffset]);    // CH11 Console Control Register
+    regCHTXD   = reinterpret_cast<volatile       uint32_t *>(&fpgaAddrVirt[regCHTXDOffset]);    // CH11 TX Data
+    regCHRXD   = reinterpret_cast<volatile       uint32_t *>(&fpgaAddrVirt[regCHRXDOffset]);    // CH11 RX Data
+    regCHCMD   = reinterpret_cast<volatile       uint32_t *>(&fpgaAddrVirt[regCHCMDOffset]);    // CH11 Command Register
     regITR     = reinterpret_cast<volatile       uint64_t *>(&fpgaAddrVirt[regITROffset]);      // Instruction Trace Register
     regPCIR    = reinterpret_cast<volatile       uint64_t *>(&fpgaAddrVirt[regPCIROffset]);     // Program Counter and Instruction Register
     regMTDIR   = reinterpret_cast<volatile       uint64_t *>(&fpgaAddrVirt[regMTDIROffset]);    // MT Data Interface Register
