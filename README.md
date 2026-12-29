@@ -46,6 +46,7 @@ and Mouser.
   <li>DUP11 Synchronous Serial Interface</li>
   <li>KMC11 General Purpose Processor</li>
   <li>TCU-150 Timing Control Unit</li>
+  <li>CH11 Chaosnet Ethernet Adapter</li>
   <li>Unibus Excerciser (X4) to test the Unibus Adapters</li>
 </ul>
 
