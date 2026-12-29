@@ -290,6 +290,7 @@ endif
 #   DUP11                       Include a DUP11 Synchronous Interface attached to UBA3
 #   LP20                        Include a LP20/LP26 Printer Interface attached to UBA3
 #   TCU                         Include a TCU in the design attached to UBA3
+#   CH11                        Include a CH11 Chaosnet interface attached to UBA3
 #   UBE1                        Include UBE1 Unibus Exerciser attached to UBA4
 #   UBE2                        Include UBE2 Unibus Exerciser attached to UBA4
 #   UBE3                        Include UBE3 Unibus Exerciser attached to UBA4
@@ -311,6 +312,7 @@ KS10_SYNDEVS := \
 	DUP11 \
 	KMC11 \
 	TCU \
+	CH11 \
 	UBA4 \
 	UBE1 \
 	UBE2 \
@@ -459,6 +461,7 @@ RTL_FILES := \
 	ks10/mt/mttc.sv \
 	ks10/mt/mtctrl.sv \
 	ks10/tcu/tcu.sv \
+	ks10/ch11/ch11.sv \
 	ks10/trace/trace.sv \
 	ks10/uba/uba.sv \
 	ks10/uba/ubamr.sv \
@@ -571,6 +574,7 @@ INC_FILES := \
 	ks10/rpxx/sd/sdspi.vh \
 	ks10/rpxx/sd/sd.vh \
 	ks10/tcu/tcu.vh \
+	ks10/ch11/ch11.vh \
 	ks10/uba/uba.vh \
 	ks10/uba/ubamr.vh \
 	ks10/uba/ubasr.vh \

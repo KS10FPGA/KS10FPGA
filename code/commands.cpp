@@ -60,6 +60,7 @@
 #include "lp20.hpp"
 #include "rh11.hpp"
 #include "tape.hpp"
+#include "ch11.hpp"
 #include "dup11.hpp"
 #include "ucode.hpp"
 #include "vt100.hpp"
@@ -2554,6 +2555,7 @@ bool command_t::cmdHE(int, char *[]) {
         "   ?: help - print summary of all commands\n"
         "  br: breakpoint\n"
         "  ce: cache enable\n"
+        "  ch: ch11 (Chaosnet) interface\n"
         "  cl: clear screen\n"
         "  co: continue after halt\n"
         "  cp: control/configure the KS10 CPU\n"
@@ -5917,6 +5919,274 @@ bool command_t::cmdST(int argc, char *argv[]) {
 
 //!
 //! \brief
+//!    Parse an octal CH11 node address
+//!
+//! \returns
+//!    True if the address is valid.
+//!
+
+static bool parseChNode(const char *cmd, const char *arg, uint16_t &node) {
+    char *end;
+    unsigned long n = strtoul(arg, &end, 8);
+    if ((*arg == 0) || (*end != 0) || (n > 0177777)) {
+        printf("%s: invalid node address \"%s\" (it is octal, 1 to 177777)\n", cmd, arg);
+        return false;
+    }
+    node = n;
+    return true;
+}
+
+//!
+//! \brief
+//!    Configure the CH11
+//!
+
+static bool cmdCH_CONF(int argc, char *argv[]) {
+
+    static const char *usage =
+        "\n"
+        "The \"ch conf[ig]\" command sets the CH11 Chaosnet node address.  ITS reads\n"
+        "it when it boots, so set it before booting ITS (for example in ks10.ini).\n"
+        "\n"
+        "Usage: ch config --node=<octal>\n"
+        "\n"
+        "Valid options are:\n"
+        "   [--help]              Print help.\n"
+        "   [--node=octal]        Chaosnet node address, in octal.\n"
+        "\n";
+
+    static const struct option options[] = {
+        {"help", no_argument,       0, 0},  // 0
+        {"node", required_argument, 0, 0},  // 1
+        {0,      0,                 0, 0},  // 2
+    };
+
+    opterr = 0;
+    for (;;) {
+        int index = 0;
+        int ret = getopt_long(argc, argv, "", options, &index);
+        if (ret == -1) {
+            break;
+        } else if (ret == '?') {
+            printf("ch config: unrecognized option \"%s\"\n\n%s", argv[optind-1], usage);
+            return true;
+        } else {
+            switch (index) {
+                case 0: // HELP
+                    printf(usage);
+                    return true;
+                case 1: { // NODE
+                    uint16_t node;
+                    if (!parseChNode("ch config", optarg, node)) {
+                        return true;
+                    }
+                    ch11_t::setNode(node);
+                    break;
+                }
+            }
+        }
+    }
+
+    if (optind < argc) {
+        printf("ch config: unexpected argument \"%s\"\n\n%s", argv[optind], usage);
+        return true;
+    }
+
+    printf("KS10: CH11 node address is %o.\n", ch11_t::getNode());
+    return true;
+}
+
+//!
+//! \brief
+//!    Attach the CH11 to a CHUDP peer
+//!
+
+static bool cmdCH_ATTACH(int argc, char *argv[]) {
+
+    static const char *usage =
+        "\n"
+        "The \"ch attach\" command connects the CH11 to a Chaosnet over UDP\n"
+        "(CHUDP) peer, such as the SIMH CH11 or a Chaosnet bridge.  The packets are\n"
+        "sent the way SIMH sends them: a CHUDP header and the packet, including the\n"
+        "destination, source and check words.\n"
+        "\n"
+        "Usage: ch attach --port=port [--peer=host:port] [--node=octal] [--trace]\n"
+        "\n"
+        "Valid options are:\n"
+        "   [--help]              Print help.\n"
+        "   [--port=port]         Receive on this UDP port.\n"
+        "   [--peer=host:port]    Send to the peer at host:port.\n"
+        "   [--node=octal]        Set the node address too (see \"ch config\").\n"
+        "   [--trace]             Print each packet.\n"
+        "\n"
+        "Example (SIMH ITS on another computer: \"set ch node=3041\",\n"
+        "\"set ch peer=ks10:4041\", \"attach ch 4042\"):\n"
+        "\n"
+        "  ch attach --node=3040 --port=4041 --peer=simh:4042\n"
+        "\n"
+        "See also: \"ch config\", \"ch detach\", \"ch stat\", \"ch trace\".\n"
+        "\n";
+
+    static const struct option options[] = {
+        {"help",  no_argument,       0, 0},  // 0
+        {"port",  required_argument, 0, 0},  // 1
+        {"peer",  required_argument, 0, 0},  // 2
+        {"node",  required_argument, 0, 0},  // 3
+        {"trace", no_argument,       0, 0},  // 4
+        {0,       0,                 0, 0},  // 5
+    };
+
+    unsigned int lport = 0;
+    unsigned int rport = 0;
+    bool trace = false;
+    bool setNode = false;
+    uint16_t node = 0;
+    static char rhost[256];
+    rhost[0] = 0;
+
+    opterr = 0;
+    for (;;) {
+        int index = 0;
+        int ret = getopt_long(argc, argv, "", options, &index);
+        if (ret == -1) {
+            break;
+        } else if (ret == '?') {
+            printf("ch attach: unrecognized option \"%s\"\n\n%s", argv[optind-1], usage);
+            return true;
+        } else {
+            switch (index) {
+                case 0: // HELP
+                    printf(usage);
+                    return true;
+                case 1: // PORT
+                    lport = strtoul(optarg, NULL, 10);
+                    if ((lport == 0) || (lport > 65535)) {
+                        printf("ch attach: invalid port \"%s\"\n", optarg);
+                        return true;
+                    }
+                    break;
+                case 2: { // PEER
+                    const char *colon = strrchr(optarg, ':');
+                    if ((colon == NULL) || (colon == optarg) || ((size_t)(colon - optarg) >= sizeof(rhost))) {
+                        printf("ch attach: --peer needs host:port\n");
+                        return true;
+                    }
+                    memcpy(rhost, optarg, colon - optarg);
+                    rhost[colon - optarg] = 0;
+                    rport = strtoul(colon + 1, NULL, 10);
+                    if ((rport == 0) || (rport > 65535)) {
+                        printf("ch attach: invalid port \"%s\"\n", colon + 1);
+                        return true;
+                    }
+                    break;
+                }
+                case 3: // NODE
+                    if (!parseChNode("ch attach", optarg, node)) {
+                        return true;
+                    }
+                    setNode = true;
+                    break;
+                case 4: // TRACE
+                    trace = true;
+                    break;
+            }
+        }
+    }
+
+    if (optind < argc) {
+        printf("ch attach: unexpected argument \"%s\"\n\n%s", argv[optind], usage);
+        return true;
+    }
+
+    if (lport == 0) {
+        printf("ch attach: --port is required.\n\n%s", usage);
+        return true;
+    }
+
+    if (setNode) {
+        ch11_t::setNode(node);
+    }
+
+    if (ch11_t::attach(lport, rhost[0] ? rhost : NULL, rport, trace)) {
+        printf("KS10: CH11 node %o attached on UDP port %u.", ch11_t::getNode(), lport);
+        if (rhost[0]) {
+            printf(" Peer is %s:%u.", rhost, rport);
+        }
+        printf("\n");
+    }
+    return true;
+}
+
+//!
+//! \brief
+//!    CH11 Chaosnet Interface
+//!
+//! \param [in] argc
+//!    Number of arguments.
+//!
+//! \param [in] argv
+//!    Array of pointers to the argument.
+//!
+//! \returns
+//!    True if the interpreter should print a prompt after completion;
+//!    otherwise false.
+//!
+
+bool command_t::cmdCH(int argc, char *argv[]) {
+
+    const char *usageTop =
+        "\n"
+        "The \"ch\" command configures the CH11 Chaosnet interface and connects it\n"
+        "to the network.\n"
+        "\n"
+        "Usage: ch [--help] [<command [<args>]]\n"
+        "\n"
+        "The ch commands are:\n"
+        "  conf[ig]  Set the node address\n"
+        "  dump      Dump the CH11 registers\n"
+        "  stat[us]  Dump the CH11 registers and the bridge status\n"
+        "  attach    Connect the CH11 to a CHUDP peer\n"
+        "  detach    Disconnect the CH11\n"
+        "  trace     Turn packet tracing on or off (ch trace on|off)\n"
+        "\n"
+        "See also:\n"
+        "  ch conf --help\n"
+        "  ch attach --help\n"
+        "\n";
+
+    if (argc == 1) {
+        printf(usageTop);
+        return true;
+    }
+
+    if (strncasecmp(argv[1], "--help", 4) == 0) {
+        printf(usageTop);
+    } else if (strncasecmp(argv[1], "conf", 4) == 0) {
+        cmdCH_CONF(argc - 1, argv + 1);
+    } else if (strncasecmp(argv[1], "dump", 4) == 0) {
+        ch11_t::dumpRegs();
+    } else if (strncasecmp(argv[1], "stat", 4) == 0) {
+        ch11_t::dumpRegs();
+        ch11_t::status();
+    } else if (strncasecmp(argv[1], "attach", 3) == 0) {
+        cmdCH_ATTACH(argc - 1, argv + 1);
+    } else if (strncasecmp(argv[1], "detach", 3) == 0) {
+        ch11_t::detach();
+    } else if (strncasecmp(argv[1], "trace", 3) == 0) {
+        if ((argc > 2) && (strcasecmp(argv[2], "off") == 0)) {
+            ch11_t::setTrace(false);
+        } else {
+            ch11_t::setTrace(true);
+        }
+    } else {
+        printf("ch: unrecognized command\n");
+    }
+
+    return true;
+}
+
+//!
+//! \brief
 //!   TCU Interface
 //!
 //! \details
@@ -6991,6 +7261,7 @@ bool command_t::execute(char * buf) {
         {"?",  &command_t::cmdHE},          // Help
         {"BR", &command_t::cmdBR},          // Breakpoint
         {"CE", &command_t::cmdCE},          // Cache enable
+        {"CH", &command_t::cmdCH},          // CH11 Chaosnet interface
         {"CO", &command_t::cmdCO},          // Continue
         {"CL", &command_t::cmdCL},          // Clear screen
         {"CP", &command_t::cmdCPU},         // CPU

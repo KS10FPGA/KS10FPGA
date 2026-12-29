@@ -622,6 +622,223 @@ module testbench;
    //
 
    wire haltLED = !LED_HALT_N;
+`ifdef SIM_CHTEST
+
+   //
+   // SIM_CHTEST: test the CH11 Chaosnet interface
+   //
+   // Details
+   //  Before the diagnostic starts, this plays both sides of the CH11: the
+   //  KS10 side with console IO reads and writes to the CH11 registers, and
+   //  the console side with the CH11 console registers.  It sends a packet,
+   //  receives one, and checks the CSR bits, the bit count, the interrupt
+   //  request, the lost count, TCL and RST.  The console accesses take the
+   //  semaphore, because the tape model polls the console too.
+   //
+
+   localparam [31:0] addrCHCCR = 32'h4000_003c,
+                     addrCHTXD = 32'h4000_0040,
+                     addrCHRXD = 32'h4000_0044,
+                     addrCHCMD = 32'h4000_0048;
+
+   localparam [14:35] chCSR = 22'o3764140,
+                      chMYN = 22'o3764142,
+                      chRBF = 22'o3764144,
+                      chRBC = 22'o3764146,
+                      chXMT = 22'o3764152;
+
+   localparam [15:0] chNODEADDR = 16'o1234;
+
+   integer chERRS;
+
+   task chRD;
+      input  [14:35] addr;
+      output [15: 0] data;
+      reg    [ 0:35] d;
+      begin
+         key.get(1);
+         conREADIO(addr, d);
+         key.put(1);
+         data = d[20:35];
+      end
+   endtask
+
+   task chWR;
+      input [14:35] addr;
+      input [15: 0] data;
+      begin
+         key.get(1);
+         conWRITEIO(addr, {20'b0, data});
+         key.put(1);
+      end
+   endtask
+
+   task chCSLRD;
+      input  [31:0] addr;
+      output [31:0] data;
+      reg    [0:31] d;
+      begin
+         key.get(1);
+         conREAD32(addr, d);
+         key.put(1);
+         data = d;
+      end
+   endtask
+
+   task chCSLWR;
+      input [31:0] addr;
+      input [31:0] data;
+      begin
+         key.get(1);
+         conWRITE32(addr, data);
+         key.put(1);
+      end
+   endtask
+
+   task chCHECK;
+      input [15:0] got;
+      input [15:0] want;
+      input [8*24:1] name;
+      begin
+         if (got !== want)
+           begin
+              $display("[%11.3f] CHTEST: FAIL %0s = %06o, expected %06o", $time/1.0e3, name, got, want);
+              chERRS = chERRS + 1;
+           end
+      end
+   endtask
+
+   task chTEST;
+      integer      i;
+      reg   [15:0] d;
+      reg   [31:0] r;
+      reg   [15:0] pkt[0:7];
+      begin
+         chERRS = 0;
+         pkt[0] = 16'o100001;
+         pkt[1] = 16'o052525;
+         pkt[2] = 16'o125252;
+         pkt[3] = 16'o000777;
+         pkt[4] = 16'o004321;           // Destination (last word written)
+         pkt[5] = 16'o004321;           // RX trailer: destination
+         pkt[6] = 16'o007654;           // RX trailer: source
+         pkt[7] = 16'o012345;           // RX trailer: check
+
+         //
+         // Node address and reset state
+         //
+
+         chCSLWR(addrCHCCR, {15'b0, 1'b1, chNODEADDR});
+         chRD(chMYN, d);  chCHECK(d, chNODEADDR, "MYN");
+         chWR(chCSR, 16'o020000);                                 // RST
+         chRD(chCSR, d);  chCHECK(d, 16'o000200, "CSR after RST");
+         chRD(chRBC, d);  chCHECK(d, 16'o007777, "RBC when empty");
+         chRD(chRBF, d);  chCHECK(d, 16'o000000, "RBF when empty");
+
+         //
+         // Transmit five words
+         //
+
+         for (i = 0; i < 5; i = i + 1)
+           chWR(chMYN, pkt[i]);
+         chRD(chCSR, d);  chCHECK(d, 16'o000000, "CSR after WBF");
+         chCSLRD(addrCHCCR, r);
+         chCHECK({15'b0, r[17]}, 16'd0, "TX ready before XMT");
+         chRD(chXMT, d);  chCHECK(d, chNODEADDR, "XMT");
+         chRD(chCSR, d);  chCHECK(d, 16'o000001, "CSR after XMT (BSY)");
+         chCSLRD(addrCHCCR, r);
+         chCHECK({15'b0, r[17]}, 16'd1, "TX ready after XMT");
+         chCHECK({7'b0, r[31:23]}, 16'd5, "TX length");
+         chCHECK(r[15:0], chNODEADDR, "CCR node");
+         for (i = 0; i < 5; i = i + 1)
+           begin
+              chCSLRD(addrCHTXD, r);
+              chCHECK({15'b0, r[16]}, 16'd1, "TX word valid");
+              chCHECK(r[15:0], pkt[i], "TX word");
+           end
+         chCSLWR(addrCHCMD, 32'h8000_0000);                       // TX done
+         chRD(chCSR, d);  chCHECK(d, 16'o000200, "CSR after TX done");
+
+         //
+         // TX interrupt: TDN & TEN
+         //
+
+         chWR(chCSR, 16'o000040);
+         #1000;
+         chCHECK({15'b0, uKS10.uCH11.chINT}, 16'd1, "TX interrupt");
+         chWR(chCSR, 16'o000000);
+         #1000;
+         chCHECK({15'b0, uKS10.uCH11.chINT}, 16'd0, "No interrupt");
+
+         //
+         // Receive eight words (five + the three trailer words)
+         //
+
+         chCSLRD(addrCHCCR, r);
+         chCHECK({15'b0, r[18]}, 16'd1, "RX free");
+         for (i = 0; i < 8; i = i + 1)
+           chCSLWR(addrCHRXD, {16'b0, pkt[i]});
+         chCSLWR(addrCHCMD, 32'h4000_0000);                       // RX commit
+         chCSLRD(addrCHCCR, r);
+         chCHECK({15'b0, r[18]}, 16'd0, "RX not free");
+         chRD(chCSR, d);  chCHECK(d, 16'o100200, "CSR after RX");
+         chRD(chRBC, d);  chCHECK(d, 16'o000177, "RBC (8 words)");
+         chWR(chCSR, 16'o000020);                                 // REN
+         #1000;
+         chCHECK({15'b0, uKS10.uCH11.chINT}, 16'd1, "RX interrupt");
+         for (i = 0; i < 8; i = i + 1)
+           begin
+              chRD(chRBF, d);  chCHECK(d, pkt[i], "RBF");
+           end
+         chRD(chRBC, d);  chCHECK(d, 16'o007777, "RBC after reading");
+         chRD(chRBF, d);  chCHECK(d, 16'o000000, "RBF past the end");
+         chCSLWR(addrCHCMD, 32'h1000_0000);                       // Lost
+         chCSLWR(addrCHCMD, 32'h1000_0000);                       // Lost
+         chRD(chCSR, d);  chCHECK(d, 16'o102220, "CSR with LOST=2");
+         chWR(chCSR, 16'o000010);                                 // RCL
+         chRD(chCSR, d);  chCHECK(d, 16'o000200, "CSR after RCL");
+         #1000;
+         chCHECK({15'b0, uKS10.uCH11.chINT}, 16'd0, "No interrupt after RCL");
+
+         //
+         // A bad check word sets ERR
+         //
+
+         chCSLWR(addrCHRXD, {16'b0, pkt[0]});
+         chCSLWR(addrCHCMD, 32'h6000_0000);                       // RX commit, error
+         chRD(chCSR, d);  chCHECK(d, 16'o140200, "CSR with ERR");
+         chRD(chRBC, d);  chCHECK(d, 16'o000017, "RBC (1 word)");
+         chWR(chCSR, 16'o000010);                                 // RCL
+         chRD(chCSR, d);  chCHECK(d, 16'o000200, "CSR after RCL (ERR)");
+
+         //
+         // TCL ends a transmission that the console did not finish
+         //
+
+         chWR(chMYN, pkt[0]);
+         chRD(chXMT, d);
+         chRD(chCSR, d);  chCHECK(d, 16'o000001, "CSR before TCL");
+         chWR(chCSR, 16'o000400);                                 // TCL
+         chRD(chCSR, d);  chCHECK(d, 16'o000200, "CSR after TCL");
+         chCSLRD(addrCHCCR, r);
+         chCHECK({15'b0, r[17]}, 16'd0, "TX ready after TCL");
+
+         //
+         // RST clears everything
+         //
+
+         chWR(chCSR, 16'o000066);                                 // LUP, SPY, REN, TEN
+         chCSLRD(addrCHCCR, r);
+         chCHECK({14'b0, r[20:19]}, 16'd3, "CCR LUP and SPY");
+         chWR(chCSR, 16'o020000);                                 // RST
+         chRD(chCSR, d);  chCHECK(d, 16'o000200, "CSR after RST");
+
+         $display("[%11.3f] CHTEST: CH11 test complete, %0d errors", $time/1.0e3, chERRS);
+      end
+   endtask
+
+`endif
+
 `ifdef SIM_UCTEST
 
    //
@@ -860,6 +1077,18 @@ module testbench;
         $display("[%11.3f] KS10: FVR  is \"%c%c%c%c %c%c%c%c\".", $time/1.0e3,
                  temp64[56:63], temp64[48:55], temp64[40:47], temp64[32:39],
                  temp64[24:31], temp64[16:23], temp64[ 8:15], temp64[ 0: 7]);
+
+`ifdef SIM_CHTEST
+        //
+        // The microcode has halted by the time the CH11 test is done, so reset
+        // the KS10 again: the start below then catches the startup halt.
+        //
+
+        chTEST;
+        key.get(1);
+        conWRITE32(addrREGSTATUS, statRESET);
+        key.put(1);
+`endif
 
 `ifdef SIM_UCTEST
         //

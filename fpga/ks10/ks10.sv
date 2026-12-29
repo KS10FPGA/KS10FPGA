@@ -51,6 +51,7 @@
 `include "rh11/rh11.vh"
 `include "lp20/lp20.vh"
 `include "tcu/tcu.vh"
+`include "ch11/ch11.vh"
 
 module KS10 (
       // Clock/Reset
@@ -150,7 +151,7 @@ module KS10 (
    // Clock
    //
 
-   wire [1:4] clkT;
+   logic [1:4] clkT;
 
 `ifdef SYNTHESIS
 
@@ -325,6 +326,27 @@ module KS10 (
    wire         dupLINERXD;             // DUP11 Line bridge receive data
 
    //
+   // CH11 Signals
+   //
+
+   wire [15: 0] chNODE;                 // CH11 My node address
+   wire         chTXRDY;                // CH11 A packet is waiting to be sent
+   wire [ 8: 0] chTXLEN;                // CH11 Words in that packet
+   wire [15: 0] chTXDATA;               // CH11 Next word of that packet
+   wire         chTXHVLD;               // CH11 chTXDATA is up to date
+   wire         chTXPOP;                // CH11 Console has read chTXDATA
+   wire         chTXDONE;               // CH11 Console has sent the packet
+   wire         chRXFREE;               // CH11 The receive buffer is free
+   wire [15: 0] chRXDATA;               // CH11 Received word
+   wire         chRXPUSH;               // CH11 Store chRXDATA
+   wire         chRXCOMMIT;             // CH11 The received packet is complete
+   wire         chRXERR;                // CH11 ... and its check word was bad
+   wire         chRXRESET;              // CH11 Restart the receive buffer
+   wire         chLOSTINC;              // CH11 A packet was lost
+   wire         chLUP;                  // CH11 Loopback
+   wire         chSPY;                  // CH11 Receive packets for any destination
+
+   //
    // DZ11 Signals
    //
 
@@ -376,7 +398,7 @@ module KS10 (
    //   UBA2 is not implementable and is tied off.
    //
 
-   unibus       unibus[1:4][1:6]();     // Unibus array
+   unibus       unibus[1:4][1:7]();     // Unibus array
 
    //
    // Massbus interfaces
@@ -567,6 +589,23 @@ module KS10 (
       .dupCLROVF        (dupCLROVF),
       .dupLINE          (dupLINE),
       .dupSPEED         (dupSPEED),
+      // CH11 Interface
+      .chNODE           (chNODE),
+      .chTXRDY          (chTXRDY),
+      .chTXLEN          (chTXLEN),
+      .chTXDATA         (chTXDATA),
+      .chTXHVLD         (chTXHVLD),
+      .chTXPOP          (chTXPOP),
+      .chTXDONE         (chTXDONE),
+      .chRXFREE         (chRXFREE),
+      .chRXDATA         (chRXDATA),
+      .chRXPUSH         (chRXPUSH),
+      .chRXCOMMIT       (chRXCOMMIT),
+      .chRXERR          (chRXERR),
+      .chRXRESET        (chRXRESET),
+      .chLOSTINC        (chLOSTINC),
+      .chLUP            (chLUP),
+      .chSPY            (chSPY),
       // DZ11 Interfaces
       .dzCO             (dzCO),
       .dzRI             (dzRI),
@@ -767,6 +806,17 @@ module KS10 (
    assign unibus[1][6].devADDRO = 0;
    assign unibus[1][6].devDATAO = 0;
 
+   //
+   // IO Bridge #1, Device 7 is not implemented. Tie inputs
+   //
+
+   assign unibus[1][7].devINTRO = 0;
+   assign unibus[1][7].devACLO  = 0;
+   assign unibus[1][7].devREQO  = 0;
+   assign unibus[1][7].devACKO  = 0;
+   assign unibus[1][7].devADDRO = 0;
+   assign unibus[1][7].devDATAO = 0;
+
 `else
 
    //
@@ -780,7 +830,7 @@ module KS10 (
    assign ubaBUS[1].busINTRO = 0;
 
    generate
-      for (i = 1; i <= 6; i++)
+      for (i = 1; i <= 7; i++)
         begin : loop1
            assign unibus[1][i].clk      = 0;
            assign unibus[1][i].rst      = 0;
@@ -817,7 +867,7 @@ module KS10 (
    assign ubaBUS[2].busINTRO = 0;
 
    generate
-      for (i = 1; i <= 6; i++)
+      for (i = 1; i <= 7; i++)
         begin : loop2
            assign unibus[2][i].clk      = 0;
            assign unibus[2][i].rst      = 0;
@@ -848,7 +898,7 @@ module KS10 (
    assign ubaBUS[2].busINTRO = 0;
 
    generate
-      for (i = 1; i <= 6; i++)
+      for (i = 1; i <= 7; i++)
         begin : loop2
            assign unibus[2][i].clk      = 0;
            assign unibus[2][i].rst      = 0;
@@ -1180,6 +1230,61 @@ module KS10 (
 
 `endif
 
+`ifdef CH11
+
+   //
+   // CH11 Chaosnet Interface is connected to IO Bridge 3 Device 7
+   //
+
+   CH11 #(
+      .chDEV            (`ch1DEV),
+      .chADDR           (`ch1ADDR),
+      .chVECT           (`ch1VECT),
+      .chINTR           (`ch1INTR)
+   )
+   uCH11 (
+      .unibus           (unibus[3][7]),
+      .chNODE           (chNODE),
+      .chTXRDY          (chTXRDY),
+      .chTXLEN          (chTXLEN),
+      .chTXDATA         (chTXDATA),
+      .chTXHVLD         (chTXHVLD),
+      .chTXPOP          (chTXPOP),
+      .chTXDONE         (chTXDONE),
+      .chRXFREE         (chRXFREE),
+      .chRXDATA         (chRXDATA),
+      .chRXPUSH         (chRXPUSH),
+      .chRXCOMMIT       (chRXCOMMIT),
+      .chRXERR          (chRXERR),
+      .chRXRESET        (chRXRESET),
+      .chLOSTINC        (chLOSTINC),
+      .chLUP            (chLUP),
+      .chSPY            (chSPY)
+   );
+
+`else
+
+   //
+   // IO Bridge #3, Device 7 is not connected. Tie inputs
+   //
+
+   assign unibus[3][7].devINTRO = 0;
+   assign unibus[3][7].devACLO  = 0;
+   assign unibus[3][7].devREQO  = 0;
+   assign unibus[3][7].devACKO  = 0;
+   assign unibus[3][7].devADDRO = 0;
+   assign unibus[3][7].devDATAO = 0;
+
+   assign chTXRDY  = 0;
+   assign chTXLEN  = 0;
+   assign chTXDATA = 0;
+   assign chTXHVLD = 0;
+   assign chRXFREE = 0;
+   assign chLUP    = 0;
+   assign chSPY    = 0;
+
+`endif
+
 `else
 
    //
@@ -1193,7 +1298,7 @@ module KS10 (
    assign ubaBUS[3].busINTRO = 0;
 
    generate
-      for (i = 1; i <= 6; i++)
+      for (i = 1; i <= 7; i++)
         begin : loop3
            assign unibus[3][i].clk      = 0;
            assign unibus[3][i].rst      = 0;
@@ -1383,6 +1488,17 @@ module KS10 (
    assign unibus[4][6].devADDRO = 0;
    assign unibus[4][6].devDATAO = 0;
 
+   //
+   // IO Bridge #4, Device 7 is not implemented. Tie inputs
+   //
+
+   assign unibus[4][7].devINTRO = 0;
+   assign unibus[4][7].devACLO  = 0;
+   assign unibus[4][7].devREQO  = 0;
+   assign unibus[4][7].devACKO  = 0;
+   assign unibus[4][7].devADDRO = 0;
+   assign unibus[4][7].devDATAO = 0;
+
 `else
 
    //
@@ -1396,7 +1512,7 @@ module KS10 (
    assign ubaBUS[4].busINTRO = 0;
 
    generate
-      for (i = 1; i <= 5; i++)
+      for (i = 1; i <= 7; i++)
         begin : loop4
            assign unibus[4][i].clk      = 0;
            assign unibus[4][i].rst      = 0;
