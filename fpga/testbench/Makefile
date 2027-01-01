@@ -513,11 +513,11 @@ rp06_disk : makefile $(UNIT0) $(UNIT1) $(UNIT2)
 	if [[ $$prompt == "YES" || $$prompt == "yes" ]]; then \
 		echo -e "This will take a while.  Please be patient."; \
 		echo -e "\nProgramming UNIT0:"; \
-		zcat $(UNIT0) | dd of=/dev/$(DEV) iflag=count_bytes oflag=seek_bytes count=309700K seek=0G status='progress'; \
+		zcat $(UNIT0) | dd of=/dev/$(DEV) bs=4M iflag=fullblock,count_bytes oflag=seek_bytes conv=notrunc,fsync count=309700K seek=0G status='progress'; \
 		echo -e "\nProgramming UNIT1:"; \
-		zcat $(UNIT1) | dd of=/dev/$(DEV) iflag=count_bytes oflag=seek_bytes count=309700K seek=1G status='progress'; \
+		zcat $(UNIT1) | dd of=/dev/$(DEV) bs=4M iflag=fullblock,count_bytes oflag=seek_bytes conv=notrunc,fsync count=309700K seek=1G status='progress'; \
 		echo -e "\nProgramming UNIT2:"; \
-		zcat $(UNIT2) | dd of=/dev/$(DEV) iflag=count_bytes oflag=seek_bytes count=309700K seek=2G status='progress'; \
+		zcat $(UNIT2) | dd of=/dev/$(DEV) bs=4M iflag=fullblock,count_bytes oflag=seek_bytes conv=notrunc,fsync count=309700K seek=2G status='progress'; \
         else \
 		echo "You must answer YES to write to SD Card!"; \
         fi
